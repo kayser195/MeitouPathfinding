@@ -13,9 +13,10 @@ namespace MeitouPathfinding;
 /// races, the player faction's road preference 0.36); this mod reaches every race, vanilla or modded, sizes the values per race and splits them
 /// by when the game reads them:
 /// <list type="bullet">
-/// <item>at the game's start, a data pass (<see cref="RaceEdits"/>) for footprint and acceleration, which combat, formations and the navmesh's
-/// gate labelling read from the race;</item>
-/// <item>live, a tick system (<see cref="RouteSystem"/>) for water and acid avoidance and the player's road preference, which each path request
+/// <item>at the game's start, a data pass (<see cref="RaceEdits"/>) for footprint and acceleration, which combat and formations read from the
+/// race: only races wider than 4.5 get a smaller footprint, never below 4.5 (humans, whose footprint the navmesh's gate labelling reads, keep
+/// theirs), and races holding the placeholder values get the human's acceleration;</item>
+/// <item>live, a tick system (<see cref="RouteSystem"/>) for water avoidance and the player's road preference, which each path request
 /// reads from the character, sent by the host as a networked command (<see cref="RouteLink"/>);</item>
 /// <item>profiles, a key to step through them, "In force" rows and a check for the original mods.</item>
 /// </list>
@@ -45,7 +46,8 @@ public sealed class PathfindingMod : IMod, IModDataPhase
 
         var outcome = RaceEdits.Apply(context, tuning, detail: true);
         s_bodies = outcome;
-        context.Log($"races: {outcome.Footprints} footprints and {outcome.Accelerations} accelerations changed of {outcome.Races} races.");
+        context.Log($"races: {outcome.Footprints} footprints and {outcome.Accelerations} accelerations changed of {outcome.Races} races "
+            + $"({outcome.Placeholders} placeholder races fixed).");
     }
 
     /// <summary>
@@ -56,7 +58,8 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         var settings = new PathfindingSettings();
         var group = context.AddSettings(settings);
         var profiles = new ProfileSync(group, settings);
-        profiles.Reconcile();
+        var upgrades = SavedSettings.Upgrades(settings);
+        if (upgrades.Count == 0) profiles.Reconcile();
 
         var worlds = new WorldCounter();
         context.RegisterCommand("route-tuning", new RouteTuningCodec(), RouteLink.Allow);
@@ -64,7 +67,7 @@ public sealed class PathfindingMod : IMod, IModDataPhase
 
         var routes = new RouteLink(settings, worlds, context.Enqueue, () => context.Tick);
         var originals = new OriginalMods(context.Data.Files, context.Log);
-        var host = new HostSide(settings, profiles, routes, originals, s_bodies, context.Log);
+        var host = new HostSide(settings, profiles, routes, originals, s_bodies, upgrades, context.Log);
         settings.Shown.Show = host.Show;
         host.Refresh();
 

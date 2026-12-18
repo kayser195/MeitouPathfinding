@@ -30,7 +30,7 @@ you use, what you did and what happened, and paste the mod's lines from the game
 - **A clear description** of what changed and why.
 - **One change per pull request**, so each can be reviewed and reverted on its own.
 - **The profile or setting it touches** (VanillaSafe, Balanced, Aggressive, or a single setting such as the human footprint radius).
-- **How you tested it in game**: the profile, the situation (a squad through a doorway, a trip near acid, a town gate...) and what you saw.
+- **How you tested it in game**: the profile, the situation (a squad through a doorway, a trip past a lake, a town gate...) and what you saw.
 
 The pull request template asks for these.
 

@@ -5,8 +5,8 @@ namespace MeitouPathfinding.Ui;
 /// <summary>
 /// Keeps <see cref="PathfindingSettings.Profile"/> and the settings it governs in step, through the settings group so the Mods page always shows
 /// the values in force and the game saves them: choosing a profile sets each governed setting to the preset's value; changing one by hand turns
-/// the profile to <see cref="PathProfile.Custom"/> once the values match no preset. <see cref="PathfindingSettings.ScaleBySize"/> is the
-/// player's in every profile. Runs on the interface's thread, as the group's <c>Changed</c> does.
+/// the profile to <see cref="PathProfile.Custom"/> once the values match no preset. <see cref="PathfindingSettings.ScaleBySize"/> and
+/// <see cref="PathfindingSettings.FixPlaceholderRaces"/> are the player's in every profile. Runs on the interface's thread, as the group's <c>Changed</c> does.
 /// </summary>
 sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
 {
@@ -16,10 +16,11 @@ sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
     static readonly (string Key, object VanillaSafe, object Balanced, object Aggressive)[] Presets =
     [
         (nameof(PathfindingSettings.TuneBodies), false, true, true),
-        (nameof(PathfindingSettings.HumanFootprint), 4f, 3.25f, 2.5f),
+        (nameof(PathfindingSettings.WideFootprintScale), 1f, 0.8125f, 0.625f),
         (nameof(PathfindingSettings.Acceleration), 20f, 24f, 30f),
         (nameof(PathfindingSettings.AvoidHazards), false, true, true),
         (nameof(PathfindingSettings.HazardAvoidance), 6f, 9f, 30f),
+        (nameof(PathfindingSettings.HazardLiftBelow), 6f, 6f, 30f),
         (nameof(PathfindingSettings.PlayerRoads), false, false, true),
         (nameof(PathfindingSettings.RoadPreference), 0.3f, 0.3f, 0.36f),
     ];
@@ -52,6 +53,20 @@ sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
     /// The governed settings' names.
     /// </summary>
     public static IEnumerable<string> Governed => Presets.Select(p => p.Key);
+
+    /// <summary>
+    /// Whether this class is changing settings itself (a profile's values, an upgrade): their <c>Changed</c> is not the player's.
+    /// </summary>
+    public bool Applying => _applying;
+
+    /// <summary>
+    /// Sets the carried-over values of an older settings file (<see cref="SavedSettings.Upgrades"/>) as the player's would be, so the game keeps
+    /// them, without taking them for the player's changes.
+    /// </summary>
+    public void Upgrade(IEnumerable<(string Key, object Value)> upgrades)
+    {
+        foreach (var (key, value) in upgrades) SetQuietly(key, value);
+    }
 
     /// <summary>
     /// Makes the profile Custom when the saved values no longer match it (the file edited, or a preset's values changed by an update).
@@ -102,7 +117,7 @@ sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
         }
 
         string notice = "Pathfinding profile: " + profile;
-        return restart ? notice + " (race footprints and acceleration change after a restart)" : notice;
+        return restart ? notice + " (race footprints and acceleration change after the game restarts)" : notice;
     }
 
     /// <summary>

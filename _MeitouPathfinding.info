@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<ModData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <id>3857516752</id>
+  <mod>MeitouPathfinding</mod>
+  <title>Better Pathfinding Meitou</title>
+  <tags>
+    <string>Characters</string>
+    <string>Environment/Map</string>
+  </tags>
+  <visibility>0</visibility>
+  <lastUpdate xsi:nil="true" />
+</ModData>

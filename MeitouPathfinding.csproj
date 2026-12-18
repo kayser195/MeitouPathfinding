@@ -2,13 +2,13 @@
 
   <!-- MeitouClient code mod (docs/modding.md "Writing a mod"): a class library on the game's runtime, referencing the game's assemblies and
        0Harmony without copying them (the game supplies them). The Release output folder is the mod folder: copy it to
-       <Kenshi>/mods/MeitouPathfinding/ (MeitouPathfinding.dll, meitou.json, MeitouPathfinding.mod, licenses/). -->
+       <Kenshi>/mods/MeitouPathfinding/ (MeitouPathfinding.dll, meitou.json, MeitouPathfinding.mod, the Workshop .info and .img, licenses/). -->
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>MeitouPathfinding</AssemblyName>
     <RootNamespace>MeitouPathfinding</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -41,15 +41,29 @@
     <Reference Include="0Harmony" HintPath="$(MeitouGameDir)/0Harmony.dll" Private="false" />
   </ItemGroup>
 
-  <!-- The manifest and the (record-free) data mod that puts the mod in the launcher's list and mods.cfg, next to the DLL. -->
+  <!-- The tests build on their own (tests/MeitouPathfinding.Tests) and reach the mod's internal classes. -->
+  <ItemGroup>
+    <Compile Remove="tests/**" />
+    <None Remove="tests/**" />
+    <InternalsVisibleTo Include="MeitouPathfinding.Tests" />
+  </ItemGroup>
+
+  <!-- The manifest, next to the DLL, and the mod's Workshop identity: _MeitouPathfinding.info (its <id> is Workshop item 3857516752: FCS reads it
+       to update that item instead of making a new one), _MeitouPathfinding.img (the Workshop picture) and MeitouPathfinding.mod (FCS type 17,
+       0 records, the author and the Workshop description, which puts the mod in the launcher's list and mods.cfg), taken from the Workshop copy
+       (the .mod with its header version raised). PreserveNewest: a rebuild copies them again only when the project's copy is newer, so a newer
+       .info, .img or .mod FCS saved into the output folder is not replaced. -->
   <ItemGroup>
     <None Include="meitou.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="MeitouPathfinding.mod" CopyToOutputDirectory="Always" />
+    <None Include="MeitouPathfinding.mod" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="_MeitouPathfinding.info" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="_MeitouPathfinding.img" CopyToOutputDirectory="PreserveNewest" />
     <None Include="licenses/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- The placeholder .mod must be a real FCS file (type 16 header, 0 records): MeitouClient refuses one shorter than its 4-byte file type or of a
-       type outside 8..17. -->
+  <!-- The .mod must be a real FCS file (type 16 or 17 header, 0 records): MeitouClient refuses one shorter than its 4-byte file type or of a
+       type outside 8..17. The .info must name this mod and a Workshop id other than 0 (FCS writes 0 for a mod never uploaded, and uploads it as a
+       new item). -->
   <Target Name="CheckPlaceholderMod" BeforeTargets="CopyFilesToOutputDirectory">
     <PropertyGroup>
       <_PlaceholderMod>$(MSBuildProjectDirectory)/MeitouPathfinding.mod</_PlaceholderMod>
@@ -57,6 +71,26 @@
     </PropertyGroup>
     <Error Condition="'$(_PlaceholderModSize)' == '' Or $(_PlaceholderModSize) &lt; 32"
            Text="MeitouPathfinding.mod is missing or too short ($(_PlaceholderModSize) characters): it must be an FCS type 16/17 header with 0 records." />
+  </Target>
+
+  <Target Name="CheckWorkshopInfo" BeforeTargets="CopyFilesToOutputDirectory">
+    <PropertyGroup>
+      <_WorkshopInfo>$(MSBuildProjectDirectory)/_MeitouPathfinding.info</_WorkshopInfo>
+      <_WorkshopInfoText Condition="Exists('$(_WorkshopInfo)')">$([System.IO.File]::ReadAllText('$(_WorkshopInfo)'))</_WorkshopInfoText>
+      <_WorkshopId>$([System.Text.RegularExpressions.Regex]::Match('$(_WorkshopInfoText)', '&lt;id&gt;\s*(\d+)\s*&lt;/id&gt;').Groups[1].Value)</_WorkshopId>
+    </PropertyGroup>
+    <Error Condition="'$(_WorkshopId)' == '' Or '$(_WorkshopId)' == '0'"
+           Text="_MeitouPathfinding.info is missing or has no Workshop id (id '$(_WorkshopId)'): FCS would upload the mod as a new item. Take it from the Workshop copy of item 3857516752." />
+    <Error Condition="!$(_WorkshopInfoText.Contains('&lt;mod&gt;MeitouPathfinding&lt;/mod&gt;'))"
+           Text="_MeitouPathfinding.info does not name the mod MeitouPathfinding (its folder and .mod name)." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/_MeitouPathfinding.img')"
+           Text="_MeitouPathfinding.img (the Workshop picture) is missing: take it from the Workshop copy of item 3857516752." />
+  </Target>
+
+  <!-- After the build: the output folder holds the Workshop identity, so copying it keeps the mod's Workshop item. -->
+  <Target Name="CheckWorkshopOutput" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <Error Condition="!Exists('$(OutDir)_MeitouPathfinding.info') Or !Exists('$(OutDir)_MeitouPathfinding.img') Or !Exists('$(OutDir)MeitouPathfinding.mod')"
+           Text="the output folder $(OutDir) lacks _MeitouPathfinding.info, _MeitouPathfinding.img or MeitouPathfinding.mod." />
   </Target>
 
 </Project>

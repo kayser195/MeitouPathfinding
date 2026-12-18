@@ -9,8 +9,14 @@ namespace MeitouPathfinding.Ui;
 /// Everything here runs on the host's thread (the frame, the settings page and the keys).
 /// </summary>
 sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteLink routes, OriginalMods originals, BodyOutcome? bodies,
-    Action<string> log)
+    IReadOnlyList<(string Key, object Value)> upgrades, Action<string> log)
 {
+    /// <summary>
+    /// The carried-over values of a 1.0.0 settings file still to set: on the first frame, once the game keeps what a mod sets (it starts to after
+    /// every mod's <c>Initialize</c>); then the profile is checked against them.
+    /// </summary>
+    IReadOnlyList<(string Key, object Value)> _upgrades = upgrades;
+
     /// <summary>
     /// The notice for a changed setting read only at the game's start.
     /// </summary>
@@ -27,6 +33,15 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     public void Frame(ModFrame frame)
     {
         _frame = frame;
+        if (_upgrades.Count > 0)
+        {
+            profiles.Upgrade(_upgrades);
+            profiles.Reconcile();
+            log("settings carried over from 1.0.0: " + string.Join(", ", _upgrades.Select(u => u.Key + " " + u.Value)));
+            _upgrades = [];
+            Refresh();
+        }
+
         if (routes.Frame(frame) || frame.TitleOpen) Refresh();
 
         originals.Frame(frame);
@@ -37,6 +52,8 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     /// </summary>
     public void Changed(ModSetting setting)
     {
+        if (profiles.Applying) return;
+
         Tell(profiles.Changed(setting) ?? RestartText(setting));
         Refresh();
     }

@@ -7,18 +7,19 @@ namespace MeitouPathfinding;
 public enum PathProfile
 {
     /// <summary>
-    /// The base game's values: no race and no route changes (the original-mod check still runs).
+    /// The base game's values: no race and no route changes (the original-mod check and the separate placeholder fix still run).
     /// </summary>
     VanillaSafe,
 
     /// <summary>
-    /// SCAR's Pathfinding Fix's level: human footprint 3.25 scaled by size, acceleration at least 24, water and acid avoided at 9, roads as the base game.
+    /// SCAR's Pathfinding Fix's level: races wider than 4.5 at 0.8125 of their footprint (at least 4.5), acceleration at least 24, water
+    /// avoidance 9 for land races under 6, roads as the base game.
     /// </summary>
     Balanced,
 
     /// <summary>
-    /// Dimencia's Pathfinding Fix's level: human footprint 2.5 scaled by size, acceleration at least 30, water and acid avoided at 30, the player's
-    /// road preference 0.36.
+    /// Dimencia's Pathfinding Fix's level: races wider than 4.5 at 0.625 of their footprint (at least 4.5), acceleration at least 30, water
+    /// avoidance 30 for every land race below it, the player's road preference 0.36.
     /// </summary>
     Aggressive,
 

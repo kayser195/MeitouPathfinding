@@ -29,37 +29,78 @@ public sealed class PathfindingSettings
     /// </summary>
     public static readonly IReadOnlySet<string> RestartOnly = new HashSet<string>(StringComparer.Ordinal)
     {
-        nameof(TuneBodies), nameof(HumanFootprint), nameof(ScaleBySize), nameof(Acceleration),
+        nameof(TuneBodies), nameof(WideFootprintScale), nameof(ScaleBySize), nameof(Acceleration), nameof(FixPlaceholderRaces),
     };
+
+    /// <summary>
+    /// The layout of the saved settings this version writes (<see cref="SettingsLayout"/>): 2 since 1.1.0, when the human footprint gave way to
+    /// the wide-race scale and the water lift got its threshold. A file without it is from 1.0.0 and is carried over (<see cref="SavedSettings.Upgrade"/>).
+    /// </summary>
+    public const int CurrentLayout = 2;
 
     /// <summary>
     /// The profile; choosing one sets the governed settings below.
     /// </summary>
     [Setting("Pathfinding profile", Hint = "VanillaSafe: the base game's values. Balanced: SCAR's level, sized per race. Aggressive: Dimencia's "
-        + "level, sized per race. Changing a governed setting makes it Custom. Ctrl+Shift+N steps through them.")]
+        + "level, sized per race. Only races wider than 4.5 get a smaller footprint, never below 4.5. Changing a governed setting makes it Custom. "
+        + "Ctrl+Shift+N steps through them.")]
     public PathProfile Profile { get; set; } = PathProfile.Balanced;
 
     /// <summary>
     /// Whether the data pass changes the races' footprint and acceleration.
     /// </summary>
-    [Setting("Tune race footprints and acceleration (next start)", Hint = "Smaller path footprints squeeze through gaps instead of detouring or "
-        + "getting stuck; quicker acceleration keeps squads together. Every race, vanilla or modded. Takes effect after a restart.",
+    [Setting("Tune race footprints and acceleration (next start)", Hint = "Races wider than 4.5 (Garru, bulls, Bonedogs, Beak Things) get a "
+        + "smaller path footprint, never below 4.5, so they detour less; humans and smaller races keep theirs. Quicker acceleration makes "
+        + "characters reach their speed sooner and stop on their spot. Every race, vanilla or modded. Takes effect after a restart.",
         SubGroup = Bodies, Header = true)]
     public bool TuneBodies { get; set; } = true;
 
     /// <summary>
-    /// The footprint a human-sized race gets; other races in proportion when <see cref="ScaleBySize"/> is on.
+    /// The factor a race wider than <see cref="Bodies.RaceRule.WideFrom"/> has its footprint multiplied by when <see cref="ScaleBySize"/> is on
+    /// (never below <see cref="Bodies.RaceRule.WideFrom"/>).
     /// </summary>
-    [Setting("Human footprint radius (next start)", Hint = "The base game's human is 4; Dimencia's mod sets 2.5, SCAR's leaves humans at 4. "
-        + "No race is made wider than in its data.", Min = 1.5, Max = 6, Step = 0.25, SubGroup = Bodies, VisibleWhen = nameof(TuneBodies))]
+    [Setting("Wide race footprint scale (next start)", Hint = "A race wider than 4.5 gets its footprint times this, never below 4.5: Balanced "
+        + "0.8125 (a Bonedog 10 to 8.1), Aggressive 0.625 (to 6.25). 1 leaves every footprint as in the data.", Min = 0.5, Max = 1,
+        Step = 0.0625, SubGroup = Bodies, VisibleWhen = nameof(TuneBodies))]
+    public float WideFootprintScale { get; set; } = 0.8125f;
+
+    /// <summary>
+    /// Retired in 1.1.0 (humans keep their footprint now); kept as a hidden setting so a 1.0.0 settings file still loads into it, and
+    /// <see cref="SavedSettings.Upgrade"/> turns it into <see cref="WideFootprintScale"/> (its value over the human's 4).
+    /// </summary>
+    [Setting("Human footprint radius (retired)", Hint = "No longer used: humans keep their footprint.", Min = 1.5, Max = 6, Step = 0.25,
+        SubGroup = Bodies, VisibleWhen = nameof(Retired))]
     public float HumanFootprint { get; set; } = 3.25f;
+
+    /// <summary>
+    /// The layout of the saved settings (<see cref="CurrentLayout"/>; 0 in a 1.0.0 file, which never had it). Hidden.
+    /// </summary>
+    [Setting("Settings layout", Hint = "Internal: which version wrote these settings.", Min = 0, Max = 100, SubGroup = Bodies,
+        VisibleWhen = nameof(Retired))]
+    public int SettingsLayout { get; set; }
+
+    /// <summary>
+    /// Always false: hides the retired and internal settings on the page.
+    /// </summary>
+    public bool Retired => false;
+
+    /// <summary>
+    /// Whether races that hold the placeholder values (footprint, acceleration, water avoidance and hull all 3) and that no base-game file defines
+    /// get the human's acceleration. Independent of the profile.
+    /// </summary>
+    [Setting("Fix placeholder race values (next start)", Hint = "Some modded races hold 3 for footprint, acceleration, water avoidance and hull "
+        + "size, so they start and stop very slowly (acceleration 3; a human has 20). This gives those races acceleration 20 and changes "
+        + "nothing else. Base-game races are never touched (Leviathan and Big-Bones keep 3 on purpose). Applies in every profile, VanillaSafe "
+        + "too. Takes effect after a restart.", SubGroup = Bodies)]
+    public bool FixPlaceholderRaces { get; set; } = true;
 
     /// <summary>
     /// Whether larger races keep their size relative to a human (footprint in proportion, acceleration divided by the size), instead of the flat
     /// human values Dimencia's mod gives every race.
     /// </summary>
-    [Setting("Scale by race size (next start)", Hint = "On: a Beak Thing (16) keeps four times a human's footprint and gets a quarter of the "
-        + "acceleration target. Off: every race gets the human values, as in Dimencia's mod.", SubGroup = Bodies,
+    [Setting("Scale by race size (next start)", Hint = "On: a wide race's footprint is scaled (a Beak Thing 16 to 13 in Balanced) and it gets "
+        + "the acceleration target divided by its size. Off: every wide race gets 4.5 and every race the full acceleration target, near "
+        + "Dimencia's mod; amphibious races (fishmen, raptors, turtles, leviathans) are left alone, as in that mod.", SubGroup = Bodies,
         VisibleWhen = nameof(TuneBodies))]
     public bool ScaleBySize { get; set; } = true;
 
@@ -72,18 +113,27 @@ public sealed class PathfindingSettings
     public float Acceleration { get; set; } = 24;
 
     /// <summary>
-    /// Whether paths avoid water, acid lakes included, more than the race's data says.
+    /// Whether land races' paths avoid water more than the race's data says.
     /// </summary>
-    [Setting("Avoid water and acid", Hint = "Raises how much a path through water costs, so characters walk round lakes and acid pools instead of "
-        + "wading in. Amphibious races (fishmen, raptors, turtles, leviathans) keep their own value. Acts at once.", SubGroup = Routes, Header = true)]
+    [Setting("Raise water avoidance", Hint = "Raises how much a path through water costs, so characters walk round lakes and rivers instead of "
+        + "wading in. MeitouClient already keeps paths from swimming where walking round is quicker; this adds a preference on top. Amphibious "
+        + "races (fishmen, raptors, turtles, leviathans) keep their own value. Acts at once.", SubGroup = Routes, Header = true)]
     public bool AvoidHazards { get; set; } = true;
 
     /// <summary>
-    /// The <c>water avoidance</c> a land race's paths use at least.
+    /// The <c>water avoidance</c> a lifted land race's paths use.
     /// </summary>
-    [Setting("Water and acid avoidance", Hint = "RACE water avoidance: Greenlanders 6, Shek 10. SCAR's mod sets 9, Dimencia's 30. The player's "
-        + "own characters count half, as in the base game.", Min = 0, Max = 40, Step = 1, SubGroup = Routes, VisibleWhen = nameof(AvoidHazards))]
+    [Setting("Water avoidance", Hint = "RACE water avoidance: Greenlanders 6, Shek 10. SCAR's mod sets 9, Dimencia's 30. The player's own "
+        + "characters count half, as in the base game.", Min = 0, Max = 40, Step = 1, SubGroup = Routes, VisibleWhen = nameof(AvoidHazards))]
     public float HazardAvoidance { get; set; } = 9;
+
+    /// <summary>
+    /// Only races whose own <c>water avoidance</c> is under this are lifted to <see cref="HazardAvoidance"/>.
+    /// </summary>
+    [Setting("Only races with water avoidance under", Hint = "Balanced 6: only races that barely avoid water (hivers 5, Scorchlanders 4) are "
+        + "lifted; Greenlanders (6) and Shek (10) keep theirs. Aggressive 30: every land race below the setting.", Min = 0, Max = 40, Step = 1,
+        SubGroup = Routes, VisibleWhen = nameof(AvoidHazards))]
+    public float HazardLiftBelow { get; set; } = 6;
 
     /// <summary>
     /// Whether the player's characters use <see cref="RoadPreference"/> instead of their faction's.

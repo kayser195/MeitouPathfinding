@@ -16,9 +16,8 @@ static class InForce
     {
         if (outcome is null) return "not applied: the game's data pass did not run";
 
-        string now = outcome.Applied.On
-            ? $"{outcome.Applied.Describe()}: {outcome.Footprints} footprints and {outcome.Accelerations} accelerations of {outcome.Races} races"
-            : "base game values";
+        string now = $"{outcome.Applied.Describe()}: {outcome.Footprints} footprints and {outcome.Accelerations} accelerations of "
+            + $"{outcome.Races} races ({outcome.Placeholders} placeholder races fixed)";
         return next == outcome.Applied ? now : now + ". Next start: " + next.Describe();
     }
 

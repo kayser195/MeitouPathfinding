@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The mod's tests: a console runner (no test framework, nothing to download), exit code = failed checks. Run from the mod's folder:
+       ~/.dotnet/dotnet run -c Debug, project tests/MeitouPathfinding.Tests (Debug: a Release build would also rebuild the mod into its Release folder against these assemblies). Built against an installed MeitouClient release folder
+       (MeitouGameDir, default the oldest the mod supports, 0.33.0); the game's assemblies are copied next to the runner so it can load them.
+       A made-up base game and mod are written with MeitouClient's own FcsWriter in a temporary folder; no game install is needed. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <MeitouGameDir Condition="'$(MeitouGameDir)' == ''">$(HOME)/.local/share/Meitou/versions/0.33.0</MeitouGameDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../MeitouPathfinding.csproj" Properties="MeitouGameDir=$(MeitouGameDir)" />
+    <Reference Include="MeitouClient" HintPath="$(MeitouGameDir)/MeitouClient.dll" />
+    <Reference Include="Meitou.Simulation" HintPath="$(MeitouGameDir)/Meitou.Simulation.dll" />
+    <Reference Include="Meitou.Core" HintPath="$(MeitouGameDir)/Meitou.Core.dll" />
+    <Reference Include="Meitou.Data" HintPath="$(MeitouGameDir)/Meitou.Data.dll" />
+    <Reference Include="0Harmony" HintPath="$(MeitouGameDir)/0Harmony.dll" />
+  </ItemGroup>
+
+</Project>

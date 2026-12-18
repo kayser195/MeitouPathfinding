@@ -69,6 +69,7 @@ sealed class RouteSystem(PopulationData data, WorldCounter worlds) : IWorldReady
     {
         hasher.Add(_tuning.Hazards);
         hasher.Add(_tuning.Hazard);
+        hasher.Add(_tuning.LiftBelow);
         hasher.Add(_tuning.Roads);
         hasher.Add(_tuning.Road);
     }

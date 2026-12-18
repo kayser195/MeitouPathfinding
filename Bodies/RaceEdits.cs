@@ -6,66 +6,76 @@ using Meitou.Modding;
 namespace MeitouPathfinding.Bodies;
 
 /// <summary>
-/// What the data pass changed: the tuning it applied, the races it looked at and how many got a new footprint or acceleration.
+/// What one start's data pass did: the tuning, how many races there were, and how many footprints, accelerations and placeholder races it
+/// changed.
 /// </summary>
-sealed record BodyOutcome(BodyTuning Applied, int Races, int Footprints, int Accelerations);
+sealed record BodyOutcome(BodyTuning Applied, int Races, int Footprints, int Accelerations, int Placeholders);
 
 /// <summary>
-/// The data pass over every RACE in the merged data (vanilla, the DLCs and every enabled mod's), in the late pass so races other code mods add
-/// are included. Only the two fields the rule changes are written, and only where the value differs; every other field, and every race the rule
-/// leaves alone, keeps the data's value. The changes are made before the population, combat and formations read the races, and enter the
-/// navmesh cache key (docs/modding.md "Data phase"), so a changed tuning rebuilds the navmesh cache at the next start.
+/// The data pass: every RACE in the merged data, after every file and the other code mods' data phases, tuned by <see cref="RaceRule"/>. The
+/// changes are part of the navmesh cache key (docs/modding.md "Data phase"), so a changed tuning rebuilds the navmesh cache at the next start.
 /// </summary>
 static class RaceEdits
 {
-    /// <summary>
-    /// The RACE field of the path footprint.
-    /// </summary>
     const string FootprintField = "pathfind footprint radius";
 
-    /// <summary>
-    /// The RACE field of the path acceleration.
-    /// </summary>
     const string AccelerationField = "pathfind acceleration";
 
+    const string WaterField = "water avoidance";
+
     /// <summary>
-    /// Tunes every race by <paramref name="tuning"/>, logging each changed race through the context when <paramref name="detail"/> is set.
+    /// Tunes the races of <paramref name="context"/>'s data; with <paramref name="detail"/>, logs each race changed.
     /// </summary>
     public static BodyOutcome Apply(ModDataContext context, BodyTuning tuning, bool detail)
     {
-        var races = context.Data.OfType(FcsRecordType.Race).ToList();
-        if (!tuning.On) return new BodyOutcome(tuning, races.Count, 0, 0);
-
-        float human = HumanFootprint(context.Data);
-        int footprints = 0, accelerations = 0;
+        var data = context.Data;
+        var races = data.OfType(FcsRecordType.Race).ToList();
+        float human = HumanFootprint(data);
+        int footprints = 0, accelerations = 0, placeholders = 0;
         foreach (var race in races)
         {
-            float footprint = race.GetFloat(FootprintField, RaceRule.DefaultFootprint);
-            float acceleration = race.GetFloat(AccelerationField, RaceRule.DefaultAcceleration);
-            var (newFootprint, newAcceleration) = RaceRule.Tune(footprint, acceleration, human, tuning);
-            if (newFootprint == footprint && newAcceleration == acceleration) continue;
+            var body = Body(race);
+            var result = RaceRule.Tune(body, human, tuning);
+            bool footprint = result.Footprint != body.Footprint, acceleration = result.Acceleration != body.Acceleration;
+            if (!footprint && !acceleration) continue;
 
             var edit = context.Edit(race.StringId);
-            if (newFootprint != footprint) edit.Floats[FootprintField] = newFootprint;
-            if (newAcceleration != acceleration) edit.Floats[AccelerationField] = newAcceleration;
+            if (footprint) edit.Floats[FootprintField] = result.Footprint;
+            if (acceleration) edit.Floats[AccelerationField] = result.Acceleration;
 
-            if (newFootprint != footprint) footprints++;
-            if (newAcceleration != acceleration) accelerations++;
-            if (detail) context.Log(Line(race, footprint, newFootprint, acceleration, newAcceleration));
+            if (footprint) footprints++;
+            if (acceleration) accelerations++;
+            if (result.PlaceholderFixed) placeholders++;
+            if (detail) context.Log(Line(race, body, result));
         }
-        return new BodyOutcome(tuning, races.Count, footprints, accelerations);
+        return new BodyOutcome(tuning, races.Count, footprints, accelerations, placeholders);
     }
 
     /// <summary>
-    /// The human footprint every size is measured against: the default race's (Greenlander, the engine's default footprint), as the data has it.
+    /// A race's values as the game reads them (missing: footprint 4, acceleration 20, water 0; a missing hull never matches the placeholder).
     /// </summary>
-    static float HumanFootprint(GameDatabase data) =>
-        data.Find(CharacterGenerator.DefaultRaceId)?.GetFloat(FootprintField, RaceRule.DefaultFootprint) ?? RaceRule.DefaultFootprint;
+    public static RaceBody Body(GameRecord race) => new(
+        race.GetFloat(FootprintField, RaceRule.DefaultFootprint),
+        race.GetFloat(AccelerationField, RaceRule.DefaultAcceleration),
+        race.GetFloat(WaterField),
+        race.GetFloat("hull size X", float.NaN),
+        race.GetFloat("hull size Y", float.NaN),
+        race.GetFloat("hull size Z", float.NaN),
+        IsVanilla(race));
 
     /// <summary>
-    /// One race's change for the log.
+    /// Whether one of the base game's own files (<see cref="LoadOrder.BaseFiles"/>) defines <paramref name="race"/>.
     /// </summary>
-    static string Line(GameRecord race, float footprint, float newFootprint, float acceleration, float newAcceleration) =>
-        $"  {race.Name} ({race.StringId}): footprint {BodyTuning.Num(footprint)} -> {BodyTuning.Num(newFootprint)}, "
-        + $"acceleration {BodyTuning.Num(acceleration)} -> {BodyTuning.Num(newAcceleration)}";
+    public static bool IsVanilla(GameRecord race) => LoadOrder.BaseFiles.Contains(race.DefinedBy, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The human-sized race's footprint (Greenlander's, from the data).
+    /// </summary>
+    public static float HumanFootprint(GameDatabase data) =>
+        data.Find(CharacterGenerator.DefaultRaceId)?.GetFloat(FootprintField, RaceRule.DefaultFootprint) ?? RaceRule.DefaultFootprint;
+
+    static string Line(GameRecord race, RaceBody body, RaceResult result) =>
+        $"  {race.Name} ({race.StringId}): footprint {BodyTuning.Num(body.Footprint)} -> {BodyTuning.Num(result.Footprint)}, "
+        + $"acceleration {BodyTuning.Num(body.Acceleration)} -> {BodyTuning.Num(result.Acceleration)}"
+        + (result.PlaceholderFixed ? " (placeholder values)" : "");
 }

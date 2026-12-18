@@ -5,10 +5,10 @@ using MeitouPathfinding.Bodies;
 namespace MeitouPathfinding.Routes;
 
 /// <summary>
-/// The live route settings, as the world uses them: the water and acid avoidance land races' paths use at least (when <see cref="Hazards"/>),
-/// and the road preference of the player's characters (when <see cref="Roads"/>).
+/// The live route settings, as the world uses them: the water avoidance land races whose own value is under <see cref="LiftBelow"/> are lifted
+/// to (when <see cref="Hazards"/>), and the road preference of the player's characters (when <see cref="Roads"/>).
 /// </summary>
-readonly record struct RouteTuning(bool Hazards, float Hazard, bool Roads, float Road)
+readonly record struct RouteTuning(bool Hazards, float Hazard, float LiftBelow, bool Roads, float Road)
 {
     /// <summary>
     /// The base game's: nothing changed.
@@ -18,14 +18,16 @@ readonly record struct RouteTuning(bool Hazards, float Hazard, bool Roads, float
     /// <summary>
     /// The route settings of <paramref name="s"/>.
     /// </summary>
-    public static RouteTuning From(PathfindingSettings s) => new(s.AvoidHazards, s.HazardAvoidance, s.PlayerRoads, s.RoadPreference);
+    public static RouteTuning From(PathfindingSettings s) => new(s.AvoidHazards, s.HazardAvoidance, s.HazardLiftBelow, s.PlayerRoads, s.RoadPreference);
 
     /// <summary>
     /// The tuning in words, for the "In force" row.
     /// </summary>
     public string Describe()
     {
-        string water = Hazards ? "water and acid avoided at " + BodyTuning.Num(Hazard) + " (land races)" : "water and acid as the races' data";
+        string water = Hazards
+            ? "water avoidance " + BodyTuning.Num(Hazard) + " for land races under " + BodyTuning.Num(LiftBelow)
+            : "water avoidance as the races' data";
         string roads = Roads ? "player road preference " + BodyTuning.Num(Road) : "road preference as the factions'";
         return water + "; " + roads;
     }
@@ -48,6 +50,7 @@ sealed class RouteTuningCodec : ICommandCodec<RouteTuningCommand>
         var t = command.Tuning;
         writer.Write(t.Hazards);
         writer.Write(t.Hazard);
+        writer.Write(t.LiftBelow);
         writer.Write(t.Roads);
         writer.Write(t.Road);
     }
@@ -55,7 +58,7 @@ sealed class RouteTuningCodec : ICommandCodec<RouteTuningCommand>
     /// <inheritdoc/>
     public RouteTuningCommand Read(BinaryReader reader, long tick)
     {
-        var tuning = new RouteTuning(reader.ReadBoolean(), reader.ReadSingle(), reader.ReadBoolean(), reader.ReadSingle());
+        var tuning = new RouteTuning(reader.ReadBoolean(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadBoolean(), reader.ReadSingle());
         return new RouteTuningCommand(tuning) { Tick = tick };
     }
 }
