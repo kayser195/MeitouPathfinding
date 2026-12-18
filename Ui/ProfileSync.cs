@@ -1,0 +1,133 @@
+using Meitou.Modding;
+
+namespace MeitouPathfinding.Ui;
+
+/// <summary>
+/// Keeps <see cref="PathfindingSettings.Profile"/> and the settings it governs in step, through the settings group so the Mods page always shows
+/// the values in force and the game saves them: choosing a profile sets each governed setting to the preset's value; changing one by hand turns
+/// the profile to <see cref="PathProfile.Custom"/> once the values match no preset. <see cref="PathfindingSettings.ScaleBySize"/> is the
+/// player's in every profile. Runs on the interface's thread, as the group's <c>Changed</c> does.
+/// </summary>
+sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
+{
+    /// <summary>
+    /// Each governed setting and its value in VanillaSafe, Balanced (SCAR's level) and Aggressive (Dimencia's level).
+    /// </summary>
+    static readonly (string Key, object VanillaSafe, object Balanced, object Aggressive)[] Presets =
+    [
+        (nameof(PathfindingSettings.TuneBodies), false, true, true),
+        (nameof(PathfindingSettings.HumanFootprint), 4f, 3.25f, 2.5f),
+        (nameof(PathfindingSettings.Acceleration), 20f, 24f, 30f),
+        (nameof(PathfindingSettings.AvoidHazards), false, true, true),
+        (nameof(PathfindingSettings.HazardAvoidance), 6f, 9f, 30f),
+        (nameof(PathfindingSettings.PlayerRoads), false, false, true),
+        (nameof(PathfindingSettings.RoadPreference), 0.3f, 0.3f, 0.36f),
+    ];
+
+    /// <summary>
+    /// The order the cycle key steps through; Custom steps to Balanced.
+    /// </summary>
+    static readonly PathProfile[] Cycle = [PathProfile.VanillaSafe, PathProfile.Balanced, PathProfile.Aggressive];
+
+    /// <summary>
+    /// Set while this class changes settings itself, so their <c>Changed</c> is not taken for the player's.
+    /// </summary>
+    bool _applying;
+
+    /// <summary>
+    /// The value of setting <paramref name="key"/> in <paramref name="profile"/> (Custom: Balanced's).
+    /// </summary>
+    public static object PresetValue(string key, PathProfile profile)
+    {
+        var row = Presets.First(p => p.Key == key);
+        return profile switch
+        {
+            PathProfile.VanillaSafe => row.VanillaSafe,
+            PathProfile.Aggressive => row.Aggressive,
+            _ => row.Balanced,
+        };
+    }
+
+    /// <summary>
+    /// The governed settings' names.
+    /// </summary>
+    public static IEnumerable<string> Governed => Presets.Select(p => p.Key);
+
+    /// <summary>
+    /// Makes the profile Custom when the saved values no longer match it (the file edited, or a preset's values changed by an update).
+    /// </summary>
+    public void Reconcile()
+    {
+        if (settings.Profile != PathProfile.Custom && !Matches(settings.Profile)) SetQuietly(nameof(PathfindingSettings.Profile), PathProfile.Custom);
+    }
+
+    /// <summary>
+    /// Steps to the next profile, as choosing it on the page does (its <c>Changed</c> applies it).
+    /// </summary>
+    public void Next()
+    {
+        int at = Array.IndexOf(Cycle, settings.Profile);
+        var next = at < 0 ? PathProfile.Balanced : Cycle[(at + 1) % Cycle.Length];
+        Setting(nameof(PathfindingSettings.Profile)).Set(next);
+    }
+
+    /// <summary>
+    /// Follows one changed setting; returns the notice to show, or null.
+    /// </summary>
+    public string? Changed(ModSetting setting)
+    {
+        if (_applying) return null;
+        if (setting.Key == nameof(PathfindingSettings.Profile)) return Apply(settings.Profile);
+        if (!Governed.Contains(setting.Key) || settings.Profile == PathProfile.Custom || Matches(settings.Profile)) return null;
+
+        SetQuietly(nameof(PathfindingSettings.Profile), PathProfile.Custom);
+        return "Pathfinding profile: Custom";
+    }
+
+    /// <summary>
+    /// Sets every governed setting to <paramref name="profile"/>'s value; returns the notice, which says when a race setting changed too.
+    /// </summary>
+    string Apply(PathProfile profile)
+    {
+        if (profile == PathProfile.Custom) return "Pathfinding profile: Custom";
+
+        bool restart = false;
+        foreach (var (key, _, _, _) in Presets)
+        {
+            var value = PresetValue(key, profile);
+            if (Equals(Setting(key).Get(), value)) continue;
+
+            restart |= PathfindingSettings.RestartOnly.Contains(key);
+            SetQuietly(key, value);
+        }
+
+        string notice = "Pathfinding profile: " + profile;
+        return restart ? notice + " (race footprints and acceleration change after a restart)" : notice;
+    }
+
+    /// <summary>
+    /// Whether every governed setting has <paramref name="profile"/>'s value.
+    /// </summary>
+    bool Matches(PathProfile profile) => Presets.All(p => Equals(Setting(p.Key).Get(), PresetValue(p.Key, profile)));
+
+    /// <summary>
+    /// Sets a setting without taking its <c>Changed</c> for the player's.
+    /// </summary>
+    void SetQuietly(string key, object value)
+    {
+        _applying = true;
+        try
+        {
+            Setting(key).Set(value);
+        }
+        finally
+        {
+            _applying = false;
+        }
+    }
+
+    /// <summary>
+    /// The group's setting of property <paramref name="key"/>.
+    /// </summary>
+    ModSetting Setting(string key) => group.Settings.First(s => s.Key == key);
+}
