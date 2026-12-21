@@ -21,9 +21,16 @@ you use, what you did and what happened, and paste the mod's lines from the game
    `MeitouPathfinding.csproj`). To build against an installed MeitouClient instead, add `-p:MeitouGameDir=/path/to/MeitouClient`.
    Warnings count as errors, so the build must be clean.
 4. **Test in game:** copy `bin/Release/MeitouPathfinding/` to `<Kenshi>/mods/MeitouPathfinding/`, enable the mod in the launcher (with
-   SCAR's and Dimencia's Pathfinding Fix disabled), and play with the profile or setting you changed. Settings marked *next start* need a
+   any data mod that sets fixed race footprint, acceleration or water values disabled), and play with the profile or setting you changed. Settings marked *next start* need a
    restart; the others apply live. Check the mod's lines in the game's log.
 5. Push your branch and open a **pull request** against `main`.
+
+## Changing the engine guards
+
+`Engine/` (`MeitouPathfinding.Engine.dll`) patches MeitouClient's path search and must leave every answer exactly as the game's own. A change
+there needs the tests (`tests/MeitouPathfinding.Tests`, which compare every guarded answer with the unguarded one) and, where you can, the
+scratch lab's identity run (`PathfindingLab`, command `engine`). If MeitouClient's search changes, update the IL sizes in `Engine/Targets.cs`
+only after reading the new code: they are the anchors the identity proof was made against.
 
 ## What a pull request should include
 
@@ -36,7 +43,7 @@ The pull request template asks for these.
 
 ## Licence
 
-This mod is based on **SCAR's Pathfinding Fix** by SCARaw and **Dimencia's Pathfinding Fix** by D.Mentia (Dimencia), and is shared under
-the **Creative Commons Attribution-ShareAlike 4.0** licence ([`LICENSE`](LICENSE); SCAR's licence file is in [`licenses/`](licenses/)).
-By sending a contribution you agree that it is shared under the same licence. Keep the credits to SCARaw and Dimencia (see the README's
-*Credits* and *Licence* sections) in anything you change or share.
+This mod is shared under the **Creative Commons Attribution-ShareAlike 4.0** licence ([`LICENSE`](LICENSE)). Its Balanced and Aggressive
+preset values come from SCAR's Pathfinding Fix by SCARaw (CC BY-SA 4.0, licence file in [`licenses/`](licenses/)) and Dimencia's
+Pathfinding Fix by D.Mentia. By sending a contribution you agree that it is shared under the same licence. Keep the credit in the README's
+*Credits* and *Licence* sections in anything you change or share.

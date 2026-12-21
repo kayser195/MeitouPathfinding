@@ -2,13 +2,13 @@
 
   <!-- MeitouClient code mod (docs/modding.md "Writing a mod"): a class library on the game's runtime, referencing the game's assemblies and
        0Harmony without copying them (the game supplies them). The Release output folder is the mod folder: copy it to
-       <Kenshi>/mods/MeitouPathfinding/ (MeitouPathfinding.dll, meitou.json, MeitouPathfinding.mod, the Workshop .info and .img, licenses/). -->
+       <Kenshi>/mods/MeitouPathfinding/ (MeitouPathfinding.dll, MeitouPathfinding.Engine.dll, meitou.json, MeitouPathfinding.mod, the Workshop .info and .img, licenses/). -->
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>MeitouPathfinding</AssemblyName>
     <RootNamespace>MeitouPathfinding</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.3.3</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -41,10 +41,12 @@
     <Reference Include="0Harmony" HintPath="$(MeitouGameDir)/0Harmony.dll" Private="false" />
   </ItemGroup>
 
-  <!-- The tests build on their own (tests/MeitouPathfinding.Tests) and reach the mod's internal classes. -->
+  <!-- The tests build on their own (tests/MeitouPathfinding.Tests) and reach the mod's internal classes. The engine guards are a library of
+       their own (Engine/, shared with the scratch lab), built with the same references and copied next to the mod's DLL. -->
   <ItemGroup>
-    <Compile Remove="tests/**" />
-    <None Remove="tests/**" />
+    <Compile Remove="tests/**;Engine/**" />
+    <None Remove="tests/**;Engine/**" />
+    <ProjectReference Include="Engine/MeitouPathfinding.Engine.csproj" Properties="MeitouGameDir=$(MeitouGameDir)" />
     <InternalsVisibleTo Include="MeitouPathfinding.Tests" />
   </ItemGroup>
 

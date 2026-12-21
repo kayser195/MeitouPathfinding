@@ -79,7 +79,7 @@ static class RuleTests
             c.Equal(6f, raptor.Footprint, "flat: River Raptor keeps 6");
             c.Equal(20f, raptor.Acceleration, "flat: River Raptor keeps 20");
             var fishman = RaceRule.Tune(Race(3, 20, -3), Human, Flat);
-            c.Equal(20f, fishman.Acceleration, "flat: a fishman keeps 20 (Dimencia's leaves fishmen alone)");
+            c.Equal(20f, fishman.Acceleration, "flat: a fishman keeps 20 (amphibious, left alone)");
 
             var sized = RaceRule.Tune(leviathan, Human, Aggressive);
             c.Equal(25f, sized.Footprint, "sized: Leviathan 40 x 0.625");
@@ -91,7 +91,7 @@ static class RuleTests
         ("flat mode gives wide races 4.5 and every land race the full acceleration", c =>
         {
             var bonedog = RaceRule.Tune(Race(10), Human, Flat);
-            c.Equal(4.5f, bonedog.Footprint, "Bonedog 10 to 4.5 (Dimencia's 2.5, floored)");
+            c.Equal(4.5f, bonedog.Footprint, "Bonedog 10 to 4.5 (human 4 x 0.625 = 2.5, floored)");
             c.Equal(30f, bonedog.Acceleration, "Bonedog acceleration 30");
             var beak = RaceRule.Tune(Race(16, 5, 0), Human, Flat);
             c.Equal(4.5f, beak.Footprint, "Beak Thing 16 to 4.5");

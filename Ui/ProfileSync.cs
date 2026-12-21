@@ -11,7 +11,7 @@ namespace MeitouPathfinding.Ui;
 sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
 {
     /// <summary>
-    /// Each governed setting and its value in VanillaSafe, Balanced (SCAR's level) and Aggressive (Dimencia's level).
+    /// Each governed setting and its value in VanillaSafe, Balanced and Aggressive.
     /// </summary>
     static readonly (string Key, object VanillaSafe, object Balanced, object Aggressive)[] Presets =
     [
@@ -23,6 +23,10 @@ sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
         (nameof(PathfindingSettings.HazardLiftBelow), 6f, 6f, 30f),
         (nameof(PathfindingSettings.PlayerRoads), false, false, true),
         (nameof(PathfindingSettings.RoadPreference), 0.3f, 0.3f, 0.36f),
+        (nameof(PathfindingSettings.BackOffUnreachable), false, true, true),
+        (nameof(PathfindingSettings.RecoverOffMesh), false, true, true),
+        (nameof(PathfindingSettings.LongStepsInPieces), false, true, true),
+        (nameof(PathfindingSettings.WallFloorBand), false, true, true),
     ];
 
     /// <summary>

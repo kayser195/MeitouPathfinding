@@ -1,14 +1,15 @@
 using Meitou.Modding;
 using MeitouPathfinding.Bodies;
+using MeitouPathfinding.Engine;
 using MeitouPathfinding.Routes;
 
 namespace MeitouPathfinding.Ui;
 
 /// <summary>
-/// The mod on the host's thread: the frame view, the route link, the original-mod notice, the settings' notices and the "In force" rows.
+/// The mod on the host's thread: the frame view, the route link, the overlapping-mod notice, the settings' notices and the "In force" rows.
 /// Everything here runs on the host's thread (the frame, the settings page and the keys).
 /// </summary>
-sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteLink routes, OriginalMods originals, BodyOutcome? bodies,
+sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteLink routes, WalkerLink walkers, OverlappingMods overlapping, BodyOutcome? bodies,
     IReadOnlyList<(string Key, object Value)> upgrades, Action<string> log)
 {
     /// <summary>
@@ -28,23 +29,52 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     ModFrame? _frame;
 
     /// <summary>
-    /// Once a frame: keeps the view, sends the route tuning when it changed, shows the original-mod notice.
+    /// Frames since the engine rows were last refreshed.
+    /// </summary>
+    int _engineFrames;
+
+    /// <summary>
+    /// The engine guards' notice already shown (once a session, in a world).
+    /// </summary>
+    string? _engineNotice;
+
+    /// <summary>
+    /// Once a frame: keeps the view, sends the route tuning when it changed, shows the overlapping-mod notice.
     /// </summary>
     public void Frame(ModFrame frame)
     {
         _frame = frame;
+        Step(frame.TitleOpen);
+
+        if (!frame.TitleOpen && EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember) is { } notice && notice != _engineNotice)
+        {
+            _engineNotice = notice;
+            log(notice);
+            frame.Notify(notice);
+        }
+
+        overlapping.Frame(frame);
+    }
+
+    /// <summary>
+    /// The part of <see cref="Frame"/> that needs no frame view (the tests' host runs it alone): the carried-over settings on the first call, the
+    /// two links, the rows.
+    /// </summary>
+    public void Step(bool titleOpen)
+    {
         if (_upgrades.Count > 0)
         {
             profiles.Upgrade(_upgrades);
             profiles.Reconcile();
-            log("settings carried over from 1.0.0: " + string.Join(", ", _upgrades.Select(u => u.Key + " " + u.Value)));
+            log("settings carried over from an older version: " + string.Join(", ", _upgrades.Select(u => u.Key + " " + u.Value)));
             _upgrades = [];
             Refresh();
         }
 
-        if (routes.Frame(frame) || frame.TitleOpen) Refresh();
-
-        originals.Frame(frame);
+        bool sent = routes.Frame(titleOpen);
+        sent |= walkers.Frame(titleOpen);
+        if (sent || titleOpen) Refresh();
+        else if (++_engineFrames >= 60) RefreshEngine();
     }
 
     /// <summary>
@@ -64,7 +94,9 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     public void Show()
     {
         Refresh();
-        string text = "Races: " + settings.Shown.Races + " | Routes: " + settings.Shown.Routes;
+        string text = "Races: " + settings.Shown.Races + " | Routes: " + settings.Shown.Routes + " | Engine guards: " + settings.Shown.Engine
+            + "; skipped " + settings.Shown.Skipped + "; remembered " + settings.Shown.Remembered + " | Walker fixes: " + settings.Shown.Walkers + "; back-off " + settings.Shown.BackOff + "; followers " + settings.Shown.Followers + "; recovery " + settings.Shown.Recover
+            + "; long steps " + settings.Shown.LongSteps + "; floor band " + settings.Shown.FloorBand;
         log(text);
         if (_frame is { TitleOpen: false } frame) frame.Notify(text);
     }
@@ -76,7 +108,29 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     {
         settings.Shown.Races = InForce.Races(bodies, BodyTuning.From(settings));
         settings.Shown.Routes = InForce.Routes(routes.Sent);
+        RefreshEngine();
     }
+
+    /// <summary>
+    /// Sets the engine guards' rows from their counters.
+    /// </summary>
+    void RefreshEngine()
+    {
+        _engineFrames = 0;
+        EngineRows.Fill(settings.Shown, EngineGuards.Counters, EngineGuards.Guard, EngineGuards.Remember);
+        var status = Walkers.Status;
+        InForce.Walkers(settings.Shown, WalkerLink.From(settings), walkers.Sent, Walkers.Available, status, Walkers.Counters);
+        if (status.CommandsApplied != _walkerCommandsLogged && status.Applied is { } applied)
+        {
+            _walkerCommandsLogged = status.CommandsApplied;
+            log($"walker fixes: the world applied the host's switches at tick {status.AppliedTick}: {applied.Describe()}.");
+        }
+    }
+
+    /// <summary>
+    /// The walker commands applied when the log last said so (one line each time the world applies the host's switches).
+    /// </summary>
+    long _walkerCommandsLogged;
 
     /// <summary>
     /// The restart notice of <paramref name="setting"/>, or null when it acts at once.

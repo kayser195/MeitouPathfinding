@@ -1,7 +1,7 @@
 # MeitouPathfinding
 
-A MeitouClient code mod (0.33.0 or later, API 9), based on **Dimencia's Pathfinding Fix** and **SCAR's Pathfinding Fix**, for every race,
-vanilla or modded. What it does now, on top of what MeitouClient already fixes:
+A MeitouClient code mod (0.33.0 or later, API 9) that tunes pathfinding for every race, vanilla or modded. On top of what MeitouClient
+already fixes, it gives:
 
 - **Acceleration** (next start): every race reaches its speed sooner and stops on its spot (Balanced at least 24, Aggressive at least 30, less
   for large races).
@@ -11,32 +11,44 @@ vanilla or modded. What it does now, on top of what MeitouClient already fixes:
   footprint, never below 4.5, so they detour less. Humans and smaller races keep theirs.
 - **Water avoidance** (live): land races avoid lakes and rivers more (Balanced lifts only races under 6, to 9; Aggressive every land race to 30).
 - **Road preference** (live, Aggressive): the player's squads take the roads on long trips at 0.36.
-- Profiles (VanillaSafe, Balanced, Aggressive) with **Ctrl+Shift+N**, an "In force" view, and a warning when the original mods are still on.
+- Profiles (VanillaSafe, Balanced, Aggressive) with **Ctrl+Shift+N**, an "In force" view, and a warning when a data mod that sets the same race values is on.
+- **Engine guards** (1.2.0; on MeitouClient 0.38.1 too since 1.2.1, and on 0.40.0 since 1.2.2; next start, on by default, every profile): path searches that cannot succeed are skipped and costly searches asked
+  again unchanged are remembered. **Every answer stays exactly the game's own** (bit for bit); only the wasted work goes. See *Engine guards*.
+- **Walker fixes** (1.3.0; live, each its own switch, on in Balanced and Aggressive, off in VanillaSafe; **NPCs only, never player
+  characters**): NPCs back off after repeated "no path" answers, NPCs stuck off the navmesh are put back on their path, far characters' long steps
+  are tested in pieces, and the movement wall test takes walls from the walker's own floor. **These change NPC behaviour.** See *Walker fixes*.
+  1.3.1: the back-off also covers repeated "Provisional" answers (a search that stopped at its limit), and Mod Settings shows the walker fixes
+  in *Engine guards and walker fixes: so far*, right under the guards' rows. 1.3.2: **followers back off too** (squad members walking behind
+  a leader they cannot reach), and NPCs stuck just beside the navmesh are put back on it. 1.3.3: **the wall test no longer counts a seam as a
+  wall** (two navmesh pieces at the same height that overlap without being joined, as in some modded buildings), under the wall floor band
+  switch.
 
 It does **not** keep squads together: MeitouClient's own follower and speed-group fixes do that. It does **not** avoid acid as such: the navmesh
 holds only water, so water avoidance applies to every lake alike.
 
 ## Credits
 
-- **Dimencia's Pathfinding Fix** by D.Mentia (Dimencia), Steam Workshop 3437399704: the values this mod's Aggressive profile reproduces.
-- **SCAR's Pathfinding Fix** by SCARaw (<https://www.nexusmods.com/kenshi/users/16691049>, <https://www.nexusmods.com/kenshi/mods/602>,
-  Steam Workshop 2424904535), which Dimencia's builds on: the values of the Balanced profile. Licensed CC BY-SA 4.0; its licence file is in
-  `licenses/`. Changes from it: listed under "Differences from the originals" below.
-- No records, meshes or text of either mod are included: this mod reads the game's data and writes its own numbers at start.
+- The Balanced and Aggressive preset values (acceleration 24 and 30, water avoidance 9 and 30, the player's road preference 0.36, and the wide
+  race footprint scale 0.625, which is 2.5 over the human's 4) come from **SCAR's Pathfinding Fix** by SCARaw
+  (<https://www.nexusmods.com/kenshi/users/16691049>, <https://www.nexusmods.com/kenshi/mods/602>; CC BY-SA 4.0, licence file in
+  `licenses/`) and **Dimencia's Pathfinding Fix** by D.Mentia (Dimencia). Changes: those mods set them on fixed lists of races as data;
+  here they are profile targets that this mod's own rules apply per race (see *Per-race rules*).
+- No records, meshes, code or text of either mod are included.
 
 ## Requirements
 
-- Kenshi with MeitouClient 0.33.0 or later (code-mod API 9). Tested with 0.33.0 and 0.35.0.
+- Kenshi with MeitouClient 0.33.0 or later (code-mod API 9). Tested with 0.33.0, 0.35.0, 0.37.0, 0.38.1 and 0.40.0 (tests and the game's mod
+  check, alone and with MeitouPathTelemetry); builds against 0.34.0 too.
 - To build: the .NET 11 SDK; the `Meitou.References` 0.33.0 package is restored by the build.
 
 ## Install
 
-Copy `bin/Release/MeitouPathfinding/` (`MeitouPathfinding.dll`, `meitou.json`, `MeitouPathfinding.mod`, `_MeitouPathfinding.info`,
-`_MeitouPathfinding.img`, `licenses/`) to `<Kenshi>/mods/MeitouPathfinding/`, enable it in the launcher, and **disable Dimencia's and SCAR's
-Pathfinding Fix** (the mod warns if they are still on). Build: `~/.dotnet/dotnet build -c Release` (Meitou.References 0.33.0).
+Copy `bin/Release/MeitouPathfinding/` (`MeitouPathfinding.dll`, `MeitouPathfinding.Engine.dll`, `meitou.json`, `MeitouPathfinding.mod`, `_MeitouPathfinding.info`,
+`_MeitouPathfinding.img`, `licenses/`) to `<Kenshi>/mods/MeitouPathfinding/`, enable it in the launcher, and disable any data mod that sets fixed race
+footprint, acceleration or water values (the mod warns if it finds a known one). Build: `~/.dotnet/dotnet build -c Release` (Meitou.References 0.33.0).
 
 The `.info`, `.img` and `.mod` are the Workshop item's own (item 3857516752; the `.mod` carries the author, the Workshop description and the
-header version, 2 since 1.1.0): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
+header version, 10 since 1.3.3): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
 if the `.info` has no Workshop id.
 
 ## Multiplayer
@@ -45,118 +57,209 @@ if the `.info` has no Workshop id.
   server refuses them: a MeitouClient server compares what each code mod's data pass changed and refuses a client whose changes differ.
 - The live settings (water avoidance, road preference) are the host's: it sends them as a networked command; a joined player's own live settings
   do not apply.
+- **Every player needs the mod** (the game checks that code mods match). The engine guards change no path answer, so the world the server
+  simulates is the same with them on or off (proven by the world hash in the lab, below); each player's own guard settings only change how much
+  work their machine does.
+- **The walker fixes change how NPCs move**, so they are the host's: the host sends its four switches as a networked command
+  (`walker-tuning`, taken only from the host) and every machine that runs the world applies those; a joined player's own switches do not apply.
+  With all four off the world is exactly 1.2.2's (same world hash).
 
 ## MeitouClient and this mod
 
-MeitouClient replaces the original pathfinding (Havok) with its own navmesh and search, and already fixes much of what the original mods worked
-around (`docs/game/pathfinding.md`):
+MeitouClient replaces the base game's pathfinding (Havok) with its own navmesh and search, and already fixes much of what pathfinding mods for
+the base game worked around (`docs/game/pathfinding.md`):
 
 - **Narrow gaps**: gaps between two shapes are measured as they are, not by the navmesh edge's length ("Measured portals").
 - **The 4.5 retry**: a walker wider than 4.5 that finds no path is asked again at 4.5, so big animals no longer get "can't get there" at a
   narrow neck ("Wide walkers").
 - **Swimming instead of walking round**: water costs the race's factor or the time the water takes, whichever is more, so a path never swims
   where walking round is quicker ("Water costs").
-- Followers re-path at once, keep to their leader's floor and aim ahead of the leader; speed groups as the original.
+- Followers re-path at once, keep to their leader's floor and aim ahead of the leader; speed groups as in the base game.
 
 MeitouClient has no pathfinding setting and does not change these races' data, so this mod's numbers are the ones the game uses. What stays this
 mod's own: the acceleration (MeitouClient reads it as it is, x 10, for starting, braking at corners and stopping on the goal), the placeholder
 fix, shorter detours for wide races (the 4.5 retry only helps where there is no path at all), a stronger water preference, the player's road
 preference, the profiles and the live switching.
 
+The engine guards (1.2.0) are a different kind of change: they leave MeitouClient's answers exactly as they are and only remove work its search
+does for nothing. MeitouClient already remembers a goal found unreachable for 10 seconds (its "unreachable memo"); the guards add what that memo
+does not cover: the first search to such a goal, the searches its own shortcut runs again (a remembered point that snaps into another sliver
+floods again), and repeats of other costly searches.
+
 Why the footprint rule stops at 4.5: in MeitouClient an animal whose footprint is under 4.5 may enter buildings, and the human footprint decides
 how the navmesh labels walled ground (inside or outside a gate). So humans keep 4 (1.0.0 gave them 3.25 or 2.5) and no race is brought under 4.5.
 
-## What the originals change
+## Engine guards
 
-Both are data mods (no code). Diffed with MeitouClient's own FCS reader against the base game (`gamedata.base`, `Newwworld.mod`,
-`rebirth.mod`). What each field does is taken from MeitouClient's docs and code (`docs/game/pathfinding.md`, `RaceData`, `NavQuery`,
-`MovementSystem`):
+Two Harmony patches on MeitouClient's navmesh search (NavQuery's private `FindCorridor`, the one A* entry every search goes through), in their
+own library, `MeitouPathfinding.Engine.dll`, which the scratch lab (`../PathfindingLab`) runs too. Both are read once when the game starts
+(*(next start)* on the page) and are on by default in every profile.
 
-| Field (record type) | Read by | Effect of the originals' change |
+**Skip hopeless searches.** The telemetry's worst case is a walker whose goal lies in a nook or sliver narrower than its body (a goal polygon
+that joins the rest only through a portal too narrow for radius 4, or 18 for a Swamp Turtle). The search cannot know that in advance, so it
+expands every polygon it can reach, up to the 100,000 limit (90-300 ms), and finds nothing; the game then runs a nearest-point search, and
+often its unreachable memo's shortcut floods once more. The guard labels the navmesh's connected regions in the background, for radius classes
+(2, 3, 4, 4.5, 6, 8, 10, 12, 15, 18, 22, 26, 30, 36), with the search's own clearance rule and **every door open**. An exact search whose goal
+is outside the start's region at the largest class at or below the walker's radius cannot succeed under any door state, so it is answered
+"no corridor" at once, as the search would have answered after its flood. It is never skipped when:
+- the labels for this navmesh are not ready yet (the search runs as normal and the labelling is queued);
+- the walker could squeeze out of its start (MeitouClient opens a dead end of at most 32 polygons to narrow exits; the guard checks the
+  walker's own reach at its own radius and doors first);
+- the search is a nearest-point search, a client's route proposal (it has a deadline), a closed-doors agent's (the gate labelling), or starts on
+  a closed door;
+- it is one of the off-mesh start tries (see below).
+
+**Remember repeated requests.** A search that expanded 1,000 polygons or more is remembered by everything it reads: the navmesh (the
+instance: MeitouClient publishes a new one for every change), the door table and its version (raised by every door flip), the start and goal
+polygons and points bit for bit, the walker's radius, water costs and door rule, and whether a nearest point will do. The same search asked
+again gets the remembered corridor. A nearest-point search also keeps the ground it covered, which the game reads right after it. Bounded:
+512 searches and 1,000,000 polygons of ground (8 MB), least recently used out; a search on another navmesh or door version drops everything.
+
+**Why the answers are the same.** A skipped search returns what the real one would have returned (nothing). A remembered search returns what
+the real one would return, because a search reads only what its key holds. The only other thing a search leaves is the thread's scratch state,
+which the game reads in two places: the off-mesh start tries (`NextStart`, which skip the failed search's region) and the ground after a
+nearest-point search (`LastSearchReached`). Before the first, the skipped or remembered search is run for real and nothing is skipped inside;
+the second is answered from the remembered ground, or after running the search for real. Proven in the lab with the shipped code (612 requests
+at the 12 telemetry hotspots, the 17.53 town for 900 ticks with the world hash every 30 ticks, 1 vs 4 path threads; every answer hashed point by
+point; see `../PathfindingLab/results/engine.txt`) and in the tests on made-up meshes.
+
+**Safety.** At start each patched method and each method the proof reads is checked on the running MeitouClient: its name, parameter types
+and IL size, and that a patched one is too large to be inlined (tiered compilation is off). There is one set of targets per line of
+MeitouClient versions, and the guards use the first set whose every target matches:
+- **0.33.0 to 0.37.0** (17 targets: 5 patched, 12 anchors; the same IL on 0.33.0, 0.34.0, 0.35.0 and 0.37.0);
+- **0.38.1** (22 targets: 5 patched, 17 anchors). 0.38.1 moved a request's work out of `NavmeshWalkability.FindPath(from, to, agent)` (now an
+  11-byte forwarder) into an internal overload that can follow roads in legs, `ContinueRoad` (the next legs of a road route) and
+  `UnreachableOrSnap`; and `NavQuery.FindPath`'s body into its private `TryFindCorridor` (also behind the new reachability test
+  `TryCanReach`). The search itself (`FindCorridor`, `Search`, its steps) and the game's three readers of the search scratch (`NextStart`,
+  `LastSearchReached`, the gate pass) are unchanged, so the proof holds as before; the guards patch `TryFindCorridor` where they patched
+  `NavQuery.FindPath`, and the new callers are anchors. Re-proven on 0.38.1 with the same lab runs (`../PathfindingLab/results/engine-0.38.1.txt`).
+  **0.40.0** takes this set too (1.2.2): an IL diff of 0.38.1 against 0.40.0 (`../PathfindingLab/results/il-diff-0.40.txt`, tokens resolved to
+  names) found all 22 targets with the same IL, and the whole search around them unchanged (`NavQuery`, `NavmeshWalkability` with the
+  unreachable memory and the road planner, `NavWorld`, `NavDoors` and its version, the gate pass, `PathService`, the path queue, and
+  `MovementSystem` but for walking speed). What 0.40.0 changed is how the navmesh is built (an interior's door now joins outdoor polygons that
+  overlap the doorway, not only those with a corner near it), so the same search runs on slightly different meshes near buildings; that does
+  not touch the proof, which is about the search's code. Re-proven on 0.40.0 (`engine-0.40.0.txt`: 612 requests in six modes, the 17.53 town
+  with the world hash every 30 ticks, 1 vs 4 threads: every answer and hash identical; `hopeless-set612-0.40.0.txt`: 0 unsound skips). Since
+  the two versions cannot be told apart by their targets, the set is named "0.38.1, 0.40.0"; any other build whose targets differ turns the
+  guards off as below.
+
+If no set matches or a patch fails, both guards stay off, the log says why once (naming the closest set and the first target that differs) and
+a notice shows in game; the game's own search runs. The
+guards' code never throws into the game: a fault is counted, and after 3 both turn off for the session (with a notice). They work beside
+MeitouPathTelemetry's probes (tested together: mod check, tests).
+
+**What they do not do.** They change no path, no answer, no setting and no preset: a walker sent to a nook it cannot enter still gets the same
+answer (and still gives up, as before). Fixing that is a behaviour change, left to a later milestone. Inside the off-mesh start tries nothing
+is skipped, so a flood there (the Swamp Raptor at 48.35) costs what it did.
+
+**The counters** (*Engine guards and walker fixes: so far*, read-only): searches skipped, the polygons they would have expanded (an estimate: the start's region,
+at most the limit) and how many would have hit the limit; searches answered from the memo and their polygons; zone meshes labelled and the
+time; whether each guard is active, and faults.
+
+**Cost.** Labelling takes about 0.3 ms a zone mesh and radius class on a background thread (49 zones: about 15 ms a class), only for zones
+new to a navmesh; the labels are 4 bytes a polygon and class (25 zones, classes 4 and 4.5: 0.8 MB) and go with their navmesh. A search the
+guards change nothing in pays a table lookup: no measurable cost (300 reachable trips: 97.5 ms off, 97.3 ms on).
+
+## Walker fixes
+
+1.3.0 adds four fixes for NPCs that the lab found stuck or wasting work in a real session (MeitouPathTelemetry 0.4.1 on MeitouClient 0.40.0;
+`../PathfindingLab/results/stage2-041-report.md`, the 1.3.0 proofs in `../PathfindingLab/results/stage3-130-report.md`). Each is its own
+setting in *Walker fixes (live, NPCs only)*, acts at once, is on in Balanced and Aggressive and off in VanillaSafe, and **never acts for a
+player character** (it checks `IsPlayer` first). They are Harmony patches on MeitouClient's movement code and the AI's walk request; if a
+MeitouClient update changes one of their targets, that fix stays off and the log says which. Their state (a back-off, the last recovery) lives
+per character, enters the world hash while a fix is on and is not saved: after a load every walker starts fresh.
+
+- **Back off after unreachable answers** (`BackOffUnreachable`; case 5, the Blood Spiders in Rebirth's shut yard, also on base data): after a
+  "no path" answer for an NPC, the AI's next walk request for it waits 2 s (the game's own wait), then 4, 8, 16, 32 and at most 60 s for each
+  further no-path, while it stays within 8 of where the run began. A path found, any door opened or shut, or a move of more than 8 ends the
+  run, so **a gate that opens is answered at the next think** (lab: within 0.5 s, as without the fix). NPCs idle longer where nothing can be
+  reached. Lab, 20 game minutes at the shut yard: no-paths of all NPCs there 3,285 → 1,382 (played data) and 5,187 → 714 (base data).
+  **1.3.1:** a search that stops at its limit gives a "Provisional" answer (a partial path toward the goal), which the 1.3.0 back-off ended its run
+  on, so an NPC asking again and again from the same spot (a spider at 19.44 asked about 30 times in 3 minutes, every ask at the limit) never
+  waited. Now, for the same NPC walk (the same goal), the first Provisional answer is the game's own and each further one while the NPC stays
+  within 8 of where the first came, with no door change, is a step of the run as a no-path is (2 s, 4, 8 ... 60 s before the AI's next walk
+  ask). A full path found, a door opened or shut, a move of more than 8 or another goal ends it. Same switch; NPCs only.
+  **1.3.2: followers back off too.** A squad member following its leader (task Follow) does not ask through the AI's walk request but through
+  the movement's own follow step, which asks again every 2 s after a no-path; 1.3.0 and 1.3.1 never held those asks. A real session had a UC
+  Crossbowman on an upper floor of 42.22 asking for its leader's place 240 times in 9 game minutes, every answer Unreachable. Now, after an
+  Unreachable or not-found answer for an NPC follower (or its second and further Provisional answer), the follow step's next ask waits 2 s,
+  then 4, 8 ... at most 60 s while the follower stays put. The run ends, and the follower asks again no later than the game would have, when
+  a path is found, a door opens or shuts, the follower or its leader moves more than 8, its formation place moves more than 8, or it follows
+  someone else. So **a follower still keeps up with a leader who walks somewhere reachable**: lab, the shut-in follower's no-paths in 5 game
+  minutes 148 → 25, and when its leader came within reach it asked 0.1 s later and joined it in 3.7 s (6.9 s without the fix); formation
+  walks of 64 NPC squads with 206 followers: the same arrivals (130 → 131), fewer differences than a start one tick later. Never a player
+  character, never a follower of a player. Counted apart (*Back-off for followers so far*: waits, follow asks held, runs ended).
+- **Recover walkers stuck off the navmesh** (`RecoverOffMesh`; case 3, walkers on a surface the navmesh does not cover): when an NPC's
+  blocked repaths reach the game's limit (just before it would give the walk up), at most once a game minute: if it stands more than 6 above or
+  below every navmesh layer, it is put on the last waypoint it passed that is on the navmesh (at most 30 away) and the game asks again from
+  there; on the navmesh, when it cannot reach its next waypoint but can reach the one before, it steps back to that one.
+  **1.3.2: just beside the navmesh.** The 6-above-or-below test counted a walker as on the navmesh when it stood just past the navmesh's edge
+  at its own height (the edge is within the game's tolerance of 2), so a Slave Hunter at 41.23, 1.7 beside the edge, gave up its walk 164
+  times in 9 game minutes. Now a walker with no navmesh under it but a navmesh edge within 5 across (and within 6 in height) is put 0.5 inside
+  that edge, where it stands, and the game asks again from there: same limits (at most once a game minute per walker, NPCs only). 5 is the
+  game's own edge tolerance (2) plus about one human-sized walker (4) less its held step: as far as a walker can have slid past the edge;
+  farther off is the 30-reach recovery's job. Lab, at the session's spot: give-ups in 9 game minutes 262 → 0, joining its leader in 1.5 s.
+- **Test long steps in pieces** (`LongStepsInPieces`; cases 4 and 6): characters far from the camera move in long steps (several ticks at
+  once, twice that off screen). The game tests a step only where it ends, at the walker's height, so on a steep stair a step that ends below the
+  stair is refused and the walker stops. A step longer than 5 that is refused is walked in pieces of 3 (a normal step), each from the last
+  one's height, and taken when every piece stands; so a long step climbs no steeper than a walker at normal speed may.
+- **Walls from the walker's own floor only** (`WallFloorBand`; case 2, a walker held by a wall of the floor 3.2 below): the game's wall test
+  takes navmesh walls up to 16 above or below the walker. Where another navmesh floor lies within 32 of the walker's own (the one nearest its
+  feet), walls whose height is nearer that other floor than its own are left out. One floor, or floors 32 apart: unchanged. Lab sweep (2,844
+  NPC walks): 259 moves changed, none of them leaving out a wall within 1.5 of the walker's feet and none ending where its own floor stops.
+  **1.3.3: seams are not walls.** The game reads a wall's height from the corners of the polygon that owns the edge. Where two navmesh
+  polygons at the same height overlap along an edge but share no corners (an unjoined seam, common in CATO V4 buildings), the edge counts as a
+  wall although the floor goes on just across it. A real session had an Empire Noble Guard at 42.22 (48104, 1557, -42434) standing still for 21
+  game minutes (533 given-up walks): the landing polygon's corners lie at 1565.6, its real surface there at 1557.3, and the stair polygon goes on
+  at 1557.55 across the edge. Now, in an NPC's own move with this switch on, a wall is left out when, 0.25 across it at its point nearest the
+  walker, another polygon of the same zone mesh (kept, not behind a closed door) goes on within 1.5 of the wall polygon's own surface there
+  (both read with the polygon's height grid). Same switch, no new one; NPCs only. The off-mesh recovery's step back to the previous waypoint
+  now tests that waypoint with the same wall test the walker's move uses (the band and the seam rule), so it can act on stairs where the floor
+  below gave a wall that the walker's own move never meets. Lab: the walls at the session's three seam spots are no longer counted (the game's
+  own Slide); over 944 NPC walks in five zones (two seeds), new stuck walkers and arrivals within the spread of three starts a tick or two later;
+  floor jumps (more than 4 in height in one sample) at 42.22 rose by 6-7, from walkers that now cross such a seam onto the stair below (a drop of
+  about 9 from the landing polygon's corner height) or take another stair. See `../PathfindingLab/results/stage3-133-report.md`.
+
+**Is it on?** *Mod Settings > MeitouPathfinding > Engine guards and walker fixes: so far* (1.3.1; the group under the guards' rows, not folded
+under a switch). *Walker fixes so far*: `system running (tick N); world uses 4 of 4 fixes` when the world has them (`waiting for the host's
+switches` or `system not running yet` say why not). Then one row per fix: `on`, `off`, `on (not in world yet)`, `on (host: off)` (a joined
+player whose host switched it off) or `not on this game version`, then how often it acted and its faults: *Back-off so far* (waits, walk asks
+held, how many waits came from Provisional answers), *Back-off for followers so far* (1.3.2: waits, follow asks held, runs ended),
+*Off-mesh recovery so far* (walkers put back, put back from beside the navmesh, cursors stepped back), *Long steps so far*
+(steps taken in pieces), *Wall floor band so far* (wall tests that left out a wall of another floor, and 1.3.3: seams left out). The counters count since the game started.
+The log says `walker fixes: the world applied the host's switches at tick N: ...` each time a world takes them (after every load and new game,
+and after a change). For telemetry, `MeitouPathfinding.Engine.Walkers.Snapshot()` (public, static) gives the same numbers under stable names:
+`installed.*`, `world.*` (backoff, recover, longsteps, floorband: 1 or 0), `system.worldsReady`, `system.commandsApplied`, `system.appliedTick`,
+`system.lastTick`, `backoff.acted|provisional|asksHeld|runsEnded|faults`, `backoff.followerWaits|followerAsksHeld|followerRunsEnded` (1.3.2;
+not part of `backoff.acted`), `recover.acted|recovered|beside|cursorBacks|faults` (`recover.beside` 1.3.2, part of `recover.acted`), `longsteps.acted|faults`,
+`floorband.acted|seamDropped|faults` (`floorband.seamDropped` 1.3.3: walls the seam rule left out, counted per wall test, not part of
+`floorband.acted`) and `faults`; `Walkers.Counters` and `Walkers.Status` are the typed forms.
+
+**1.3.0 in a normal game.** The 1.3.0 fixes were on and acting in a normal game: a 1.2.2 settings file is carried over (layout 2 to 3) with
+the switches on except in VanillaSafe, the host sends them to every world once it is ready (new game, load, load from a running world), and the
+world applies them on its next tick (checked in the real MeitouClient 0.40.0, headless, for each of those starts and each profile; see
+`../PathfindingLab/results/stage3-131-report.md`). What was missing was the row: 1.3.0 kept *Walker fixes so far* in the walker group, whose
+title row is the *Back off after unreachable answers* switch, folded under it with the three other switches; and it showed only the switches,
+cut off by the box before the counters.
+
+What the lab showed (details in the stage 3 report): with all four off, path answers, every walker and the world hash equal 1.2.2's bit for
+bit (18 runs). With all four on, over 2,844 NPC walks in six towns at normal and 8x step time, arrivals 2,073 → 2,079 and stuck walkers 616 →
+615. A few walkers end differently either way, far fewer than a start one tick later changes (the world is chaotic once anything differs).
+No fix ever acted for a player character; a player's walk can still change when an NPC it meets moves differently.
+
+## The race fields it tunes
+
+What each field does, from MeitouClient's docs and code (`docs/game/pathfinding.md`, `RaceData`, `NavQuery`, `MovementSystem`):
+
+| Field (record type) | Read by | Effect of a change |
 |---|---|---|
 | `pathfind footprint radius` (RACE) | path queries (a gap must be twice the radius wide), movement separation, combat spacing, formations, the navmesh's gate labelling (Greenlander's) | Smaller: fits through narrower gaps and doorways, so fewer detours, backtracks and "can't get there"; bodies also stand and fight closer together. |
-| `pathfind acceleration` (RACE) | the walker's acceleration, ×10 units/s², and its stopping curve | Higher: reaches walking speed sooner and stops on its point instead of overshooting, so walkers start and stop more crisply. Garru and bulls go from 4 to 30. |
-| `water avoidance` (RACE) | each path's cost of water faces: a + 1 (halved for the player's faction) | Higher: paths go round water. The navmesh holds only water, so this is water avoidance for every lake. 30 is outside the editor's −10..10, and the game reads it as is. |
-| `road preference` (FACTION) | whether a long trip (over 1000 units) takes the roads | Nameless 0.3 → 0.36 (Dimencia, more roads) or → 0.1 (SCAR, fewer). |
+| `pathfind acceleration` (RACE) | the walker's acceleration, ×10 units/s², and its stopping curve | Higher: reaches walking speed sooner and stops on its point instead of overshooting, so walkers start and stop more crisply. |
+| `water avoidance` (RACE) | each path's cost of water faces: a + 1 (halved for the player's faction) | Higher: paths go round water. The navmesh holds only water, so this is water avoidance for every lake. Values above the editor's −10..10 are read as they are. |
+| `road preference` (FACTION) | whether a long trip (over 1000 units) takes the roads | Higher: more road travel. This mod sets it per character for the player's characters only (live), not on a faction record. |
 
-Neither original changes CHARACTER records: a character's values come from its race and faction.
-
-### Dimencia's Pathfinding Fix (45 records, every value a float)
-
-| Type | Record (string id) | pathfind footprint radius | pathfind acceleration | water avoidance | road preference |
-|---|---|---|---|---|---|
-| FACTION | Nameless (`204-gamedata.base`) | – | – | – | 0.3 → **0.36** |
-| RACE | ----edad (`57773-Newwworld.mod`) | 2.6 → **2.5** | 20 → **30** | 0 → **30** | – |
-| RACE | Beak Thing (`2860-gamedata.base`) | 16 → **2.5** | 5 → **30** | 0 → **30** | – |
-| RACE | Black Gorillo (`55668-rebirth.mod`) | 12 → **2.5** | 15 → **30** | 2 → **30** | – |
-| RACE | Bonedog (`3976-gamedata.base`) | 10 → **2.5** | 20 → **30** | 10 → **30** | – |
-| RACE | Boneyard Wolf (`66294-Newwworld.mod`) | 10 → **2.5** | 20 → **30** | 10 → **30** | – |
-| RACE | Bull (`3985-gamedata.base`) | 7 → **2.5** | 4 → **30** | 5 → **30** | – |
-| RACE | Bull (domesticated) (`43947-rebirth.mod`) | 7 → **2.5** | 4 → **30** | 8 → **30** | – |
-| RACE | Cage Beast (`42068-small_changes_otto.mod`) | 24 → **2.5** | 5 → **30** | 0 → **30** | – |
-| RACE | Cannibal (`2603-gamedata.base`) | 4 → **2.5** | 20 → **30** | 2 → **30** | – |
-| RACE | Cannibal Skav (`50523-rebirth.mod`) | 4 → **2.5** | 20 → **30** | 4 → **30** | – |
-| RACE | Crab (`56089-Newwworld.mod`) | 10 → **2.5** | 20 → **30** | -1 → **30** | – |
-| RACE | Crimper (`65260-Newwworld.mod`) | 9 → **2.5** | 15 → **30** | 10 → **30** | – |
-| RACE | Deadhive Prince (`18915-small_changes_otto.mod`) | 4 → **2.5** | 20 → **30** | 0 → **30** | – |
-| RACE | Deadhive Soldier (`42031-rebirth.mod`) | 4 → **2.5** | 20 → **30** | 0 → **30** | – |
-| RACE | Deadhive Worker (`42027-rebirth.mod`) | 4 → **2.5** | 20 → **30** | 0 → **30** | – |
-| RACE | Flayed Man (`96800-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 6 → **30** | – |
-| RACE | Flayed Woman (`96904-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 6 → **30** | – |
-| RACE | Garru (`3998-gamedata.base`) | 7 → **2.5** | 4 → **30** | 6 → **30** | – |
-| RACE | Goat (`3992-gamedata.base`) | 4 → **2.5** | 20 → **30** | 10 → **30** | – |
-| RACE | Gorillo (`43898-rebirth.mod`) | 12 → **2.5** | 15 → **30** | 10 → **30** | – |
-| RACE | Greenlander (`17-gamedata.quack`) | 4 → **2.5** | 20 → **30** | 6 → **30** | – |
-| RACE | Hive Prince (`5346-stick_people.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Hive Prince South Hive (`57770-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Hive Queen (`57335-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Hive Soldier Drone (`18961-gamedata.base`) | 4 → **2.5** | 20 → **30** | 5 → **30** | – |
-| RACE | Hive Soldier Drone South Hive (`57771-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 5 → **30** | – |
-| RACE | Hive Worker Drone (`18960-gamedata.base`) | 4 → **2.5** | 20 → **30** | 5 → **30** | – |
-| RACE | Hive Worker Drone South Hive (`57772-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 5 → **30** | – |
-| RACE | Land Bat (`97570-Newwworld.mod`) | 10 → **2.5** | 15 → **30** | 10 → **30** | – |
-| RACE | P4 Unit (`57778-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Robot Guard Spider (`48689-rebirth.mod`) | 10 → **2.5** | 20 → **30** | 0 → **30** | – |
-| RACE | Robot Spider Worker (`42070-small_changes_otto.mod`) | 10 → **2.5** | 20 → **30** | 0 → **30** | – |
-| RACE | Scorchlander (`18019-gamedata.base`) | 4 → **2.5** | 20 → **30** | 4 → **30** | – |
-| RACE | Screamer MkI (`57774-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Shek (`5276-chareditor.mod`) | 4 → **2.5** | 20 → **30** | 10 → **30** | – |
-| RACE | Skeleton (`17946-stick_people.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Skeleton Log-Head MKII (`66529-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Skeleton MKII Screamer (`1533504-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Skeleton No-Head MkII (`95870-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Skeleton P4MkII (`65266-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Skimmer (`56088-rebirth.mod`) | 22 → **2.5** | 20 → **30** | 2 → **30** | – |
-| RACE | Small Spider (`50641-rebirth.mod`) | 14 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Soldierbot (`57782-Newwworld.mod`) | 4 → **2.5** | 20 → **30** | 8 → **30** | – |
-| RACE | Spider (`43870-rebirth.mod`) | 14 → **2.5** | 20 → **30** | 8 → **30** | – |
-
-### SCAR's Pathfinding Fix (19 records)
-
-| Type | Record | footprint | acceleration | water avoidance | hull size X / Y / Z | road preference | Dimencia's value for the same record |
-|---|---|---|---|---|---|---|---|
-| FACTION | Nameless | – | – | – | – / – / – | 0.3 → **0.1** | road preference 0.36 |
-| RACE | Bonedog | 10 → **5** | 20 → **24** | 10 → **9** | 10 → **8** / – / 10 → **8** | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Bull | 7 → **5** | 4 → **24** | 5 → **9** | 15 → **10** / 20 → **17** / 15 → **10** | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Bull (domesticated) | 7 → **5** | 4 → **20** | 8 → **9** | 15 → **10** / 20 → **17** / 15 → **10** | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Crab | 10 → **6** | – | – | 25 → **10** / – / 25 → **10** | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Garru | 7 → **5** | 4 → **24** | 6 → **9** | 15 → **10** / – / 15 → **10** | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Goat | – | 20 → **24** | 10 → **9** | 8 → **6** / – / 8 → **6** | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Greenlander | – | 20 → **24** | 6 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Hive Prince | – | 20 → **24** | 8 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Hive Prince South Hive | – | 20 → **24** | 8 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Hive Soldier Drone | – | 20 → **24** | 5 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Hive Soldier Drone South Hive | – | 20 → **24** | 5 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Hive Worker Drone | – | 20 → **24** | 5 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Hive Worker Drone South Hive | – | 20 → **24** | 5 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | P4 Unit | – | 20 → **24** | 8 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Scorchlander | – | 20 → **24** | 4 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Shek | – | 20 → **24** | 10 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Skeleton | – | 20 → **24** | 8 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-| RACE | Soldierbot | – | 20 → **24** | 8 → **9** | – / – / – | – | acceleration 30, footprint radius 2.5, water avoidance 30 |
-
-Neither original touches the amphibious races (Fishman, Alpha and King Fishman −3, Big-Bones and Leviathan −4, River and Swamp Raptor and Swamp
-Turtle −10).
+Character records are not changed: a character's values come from its race and faction. Hull size (the click and hit box) is not changed
+either: it affects combat hits, not paths.
 
 ## Profiles
 
@@ -168,12 +271,16 @@ values* are yours in every profile.
 |---|---|---|---|
 | Tune race footprints and acceleration (next start) | off | on | on |
 | Wide race footprint scale (next start) | 1 | 0.8125 | 0.625 |
-| Acceleration at least (next start) | 20 | 24 (SCAR) | 30 (Dimencia) |
+| Acceleration at least (next start) | 20 | 24 | 30 |
 | Raise water avoidance (live) | off | on | on |
-| Water avoidance (live) | 6 | 9 (SCAR) | 30 (Dimencia) |
+| Water avoidance (live) | 6 | 9 | 30 |
 | Only races with water avoidance under (live) | 6 | 6 | 30 |
-| Player road preference (live) | faction's | faction's | 0.36 (Dimencia) |
+| Player road preference (live) | faction's | faction's | 0.36 |
 | Fix placeholder race values (next start) | on (not governed) | on | on |
+| Back off after unreachable answers (live) | off | on | on |
+| Recover walkers stuck off the navmesh (live) | off | on | on |
+| Test long steps in pieces (live) | off | on | on |
+| Walls from the walker's own floor only (live) | off | on | on |
 
 ## When things take effect
 
@@ -182,7 +289,7 @@ values* are yours in every profile.
   the game restarts". The changes go into the navmesh cache key, so **the first start after changing them rebuilds the navmesh cache** (slow
   once).
 - **Live:** water avoidance and the player's road preference. They are per-character copies that every path request reads, so a tick system sets
-  them; the values are not saved.
+  them; the values are not saved. The four walker fixes are live too (the host's switches reach the world through a networked command).
 - **Navmesh rebuild:** not needed. No value here is part of the navmesh itself.
 
 ## Per-race rules
@@ -195,7 +302,7 @@ A race's size is its footprint over the human's (Greenlander's, from the data). 
 - **Acceleration:** the larger of its own and the setting over the size (sized) or the setting (flat). A human 20 goes to 24 or 30; Garru 4 to
   13.7 or 17.1; a Leviathan keeps 3.
 - **Flat mode** (*Scale by race size* off): amphibious races (water avoidance -2 or below: fishmen, raptors, the Swamp Turtle, Leviathan,
-  Big-Bones) are left alone entirely, as Dimencia's mod leaves them, so flat mode is never harsher than the original it copies.
+  Big-Bones) are left alone entirely, so flat mode never changes a race that likes water.
 - **Placeholder races** (its own setting): a race that no base-game file (`gamedata.base`, `Newwworld.mod`, `Dialogue.mod`, `rebirth.mod`)
   defines and that holds exactly 3 for footprint, acceleration, water avoidance and hull size X, Y and Z gets acceleration 20 (the base game's
   human) before the profile's rule; its footprint, water and hull are not changed. Base-game giants such as Leviathan and Big-Bones keep 3 on
@@ -206,7 +313,9 @@ A race's size is its footprint over the human's (Greenlander's, from the data). 
 
 ## The settings page
 
-Groups *Bodies (next start)*, *Routes (live)* and *In force*. *In force* has two read-only rows:
+Groups *Bodies (next start)*, *Routes (live)*, *Engine guards* (*Skip hopeless searches (next start)*, *Remember repeated requests (next
+start)*), *Walker fixes (live, NPCs only)* (the four switches), *Engine guards and walker fixes: so far* (read-only counters: the
+guards', see *Engine guards*, then the walker fixes' five rows, see *Walker fixes*) and *In force*. *In force* has two read-only rows:
 - *Races now*: what this start's data pass applied, how many footprints, accelerations and placeholder races changed, and the next start's
   tuning when the settings now differ.
 - *Routes now*: what the running world uses.
@@ -219,23 +328,14 @@ value over 4: 4 → 1, 3.25 → 0.8125, 2.5 → 0.625, the three profiles'), the
 land race under the setting), and a hidden *Settings layout* value marks the file as carried over. The values are written back on the first
 frame, so the profile stays what it was.
 
+**Settings from 1.1.0 to 1.2.2** (layout 2) get the four walker fixes as their profile has them (VanillaSafe off, Balanced, Aggressive and
+Custom on), so a VanillaSafe file stays VanillaSafe; the layout becomes 3.
+
 ## Compatibility check
 
-If `DimenciaPathfindingFix.mod` or `SCAR's pathfinding fix.mod` is in the load order, the mod logs a warning at start and shows a notice
-each time a world is entered. Left on, the originals' values become the "data" this mod scales from, and the races are tuned twice.
-
-## Differences from the originals
-
-- Every RACE in the merged data, not 44 (Dimencia) or 17 (SCAR) listed ones; races added by other mods included.
-- Footprints shrink only for races wider than 4.5 and never below 4.5 (the originals give 2.5 or 5..6, and Dimencia's also shrinks humans);
-  MeitouClient's 4.5 retry covers the rest.
-- Water avoidance and the player's road preference are live, not data, and switch back to the game's values when turned off.
-- Values are only raised, never lowered: SCAR's lowers Shek, Goat and Bonedog water avoidance 10 → 9; this mod keeps their 10.
-- SCAR's hull size X/Y/Z changes (the click and hit box of Garru, bulls, goats, Bonedog and Crab) are not reproduced: Dimencia's dropped them
-  too, and they change combat hits, not paths.
-- Road preference applies to the player's characters (every player faction in multiplayer), not to the Nameless record, so it also covers
-  recruits and clans.
-- The placeholder fix has no counterpart in either original.
+If a known data mod that sets fixed race footprint, acceleration or water values is in the load order (checked by file name), the mod logs a
+warning at start and shows a notice naming it each time a world is entered. Left on, that mod's values become the "data" this mod scales
+from, and the races are tuned twice.
 
 ## Tests
 
@@ -245,14 +345,34 @@ against an installed MeitouClient (`-p:MeitouGameDir=<release folder>`, default 
 floor (every footprint over 4.5 at every scale, sized and flat), races at exactly 4.5, amphibious races, flat mode, acceleration, the placeholder
 fix (pattern, base-game races excluded, VanillaSafe, the setting off), the water threshold, the route command, the data pass on made-up game data
 through the game's own loader and data context, 1.0.0 settings files (through the data pass's reader and the game's own settings group), the
-page's hidden settings, the profile cycle, and the Workshop files and versions.
+page's hidden settings, the profile cycle, and the Workshop files and versions. The engine guards (`EngineTests`): region labels on made-up
+meshes (rooms, narrow necks, a door, a zone border), the radius ladder, doors, a new navmesh getting new labels, the memo (hit, miss, door
+version, new navmesh, bound), the fall-through while labels are not ready, the scratch the game reads after a skipped or remembered search, the
+refusal when a target differs, faults, the settings keys, 3,000 requests on 8 threads, and MeitouPathTelemetry's probes installed alongside
+(when its build is found next to this project); every guarded answer compared with the game's own. The walker fixes (`WalkerTests`): all four
+install on the version under test (signatures, inline size, the wall test's single `|dy| > 16` site), and off they leave the game's values;
+the settings tests cover their keys, presets, the layout 2 carry-over and the command's codec. The chain (`ChainTests`, 1.3.1): settings
+files of every start (1.2.2 files of each profile, a fresh install, 1.3.0 files) loaded into the game's own settings group, the upgrade, the
+host side's frame step, the command through its codec onto a real world told ready as a load or a new game, its walkers system's tick, and the
+tuning the fixes read; a second world; profile switches and one switch off; the rows' place, their length and the reflection names. The
+1.3.2 rules (`WalkerChainTests`): a follower whose leader is out of reach asks 50-62 times in 2 minutes off and 5-9 on; once its leader walks
+somewhere reachable it asks no later than off; a reachable leader is followed exactly as off; a player follower and a follower of a player
+are untouched; a walker 1.7 and 3.5 beside a made-up navmesh is put back (the real blocked-repath hook), 6 beside or a player is not. 1.3.3:
+two floors 0.5 apart overlapping without shared corners pass an NPC's step (the game's Slide inside the move hooks) with the band on, hold it
+with the band off, for a player and outside a move; 3 apart they hold it; the cursor-back steps back over a lower floor's edge with the band. The real
+game end to end: `../PathfindingLab/e2e/` (MeitouClient headless in a sandbox; `starts.sh`). Their behaviour is proven in the lab
+(`Lab.dll walkers spots|sweep|compare|spider`, see `../PathfindingLab/results/stage3-130-report.md`; 1.3.2's follower and beside cases: `../PathfindingLab/Lab132`, `Lab.dll walkers132 follow|formation|compare|beside`, `stage3-132-report.md`; 1.3.3's seam rule: `../PathfindingLab/LabSeam`, `stage3-133-report.md`).
 
-Not tested (needs a live world): how characters actually walk, the networked command over a real `--server --listen` session, the notices on
+The identity proof on real navmesh is the lab's: `dotnet ../PathfindingLab/Lab/bin/Release/net11.0/Lab.dll engine --save <a copy of a save>
+--out <folder>` (see `../PathfindingLab/README.md`).
+
+Not tested (needs a live world): how much the walker fixes help in a played session (watch MeitouPathTelemetry's give-ups, no-paths and stuck
+walkers, and the rows), the guards' savings in a real session (compare MeitouPathTelemetry's limit hits), how characters actually walk, the networked command over a real `--server --listen` session, the notices on
 screen, and the navmesh cache rebuild time.
 
 ## Licence
 
-This mod is based on SCAR's Pathfinding Fix by SCARaw, licensed CC BY-SA 4.0, and on Dimencia's Pathfinding Fix by D.Mentia (Dimencia),
-which builds on it. It is shared under the same licence, Creative Commons Attribution-ShareAlike 4.0 International ([`LICENSE`](LICENSE));
-SCAR's licence file is in [`licenses/`](licenses/). When you share it or a work based on it, credit SCARaw (with the profile link above)
-and Dimencia, say that changes were made, and keep the licence.
+Shared under Creative Commons Attribution-ShareAlike 4.0 International ([`LICENSE`](LICENSE)). The preset values listed under *Credits*
+come from SCAR's Pathfinding Fix by SCARaw, licensed CC BY-SA 4.0 (its licence file is in [`licenses/`](licenses/)), and Dimencia's
+Pathfinding Fix by D.Mentia (Dimencia). When you share this mod or a work based on it, keep that credit (with SCARaw's profile link), say
+that changes were made, and keep the licence.

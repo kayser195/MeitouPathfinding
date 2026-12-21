@@ -16,5 +16,5 @@
 
 ## Licence
 
-- [ ] I agree that this contribution may be shared under the Creative Commons Attribution-ShareAlike 4.0 licence, with the credits to
-      SCARaw (SCAR's Pathfinding Fix) and Dimencia (Dimencia's Pathfinding Fix) kept.
+- [ ] I agree that this contribution may be shared under the Creative Commons Attribution-ShareAlike 4.0 licence, with the credit in the
+      README's *Credits* section kept.

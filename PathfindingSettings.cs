@@ -25,24 +25,41 @@ public sealed class PathfindingSettings
     const string InForce = "In force";
 
     /// <summary>
+    /// The sub-group of the engine guards (1.2.0), read when the game starts.
+    /// </summary>
+    const string Engine = "Engine guards";
+
+    /// <summary>
+    /// The sub-group of the engine guards' read-only counters.
+    /// </summary>
+    const string SoFar = "Engine guards and walker fixes: so far";
+
+    /// <summary>
+    /// The sub-group of the walker fixes (1.3.0), which act at once.
+    /// </summary>
+    const string WalkerFixes = "Walker fixes (live, NPCs only)";
+
+    /// <summary>
     /// The settings read only by the data pass at the game's start; a change of one is told to take effect after a restart.
     /// </summary>
     public static readonly IReadOnlySet<string> RestartOnly = new HashSet<string>(StringComparer.Ordinal)
     {
         nameof(TuneBodies), nameof(WideFootprintScale), nameof(ScaleBySize), nameof(Acceleration), nameof(FixPlaceholderRaces),
+        nameof(SkipHopelessSearches), nameof(RememberRepeatedRequests),
     };
 
     /// <summary>
     /// The layout of the saved settings this version writes (<see cref="SettingsLayout"/>): 2 since 1.1.0, when the human footprint gave way to
-    /// the wide-race scale and the water lift got its threshold. A file without it is from 1.0.0 and is carried over (<see cref="SavedSettings.Upgrade"/>).
+    /// the wide-race scale and the water lift got its threshold; 3 since 1.3.0, when the walker fixes joined the profiles. A file without it is
+    /// from 1.0.0 and is carried over (<see cref="SavedSettings.Upgrades"/>), as is a layout 2 file (the walker fixes as its profile has them).
     /// </summary>
-    public const int CurrentLayout = 2;
+    public const int CurrentLayout = 3;
 
     /// <summary>
     /// The profile; choosing one sets the governed settings below.
     /// </summary>
-    [Setting("Pathfinding profile", Hint = "VanillaSafe: the base game's values. Balanced: SCAR's level, sized per race. Aggressive: Dimencia's "
-        + "level, sized per race. Only races wider than 4.5 get a smaller footprint, never below 4.5. Changing a governed setting makes it Custom. "
+    [Setting("Pathfinding profile", Hint = "VanillaSafe: the base game's values. Balanced: moderate values, sized per race. Aggressive: the "
+        + "strongest values, sized per race. Only races wider than 4.5 get a smaller footprint, never below 4.5. Changing a governed setting makes it Custom. "
         + "Ctrl+Shift+N steps through them.")]
     public PathProfile Profile { get; set; } = PathProfile.Balanced;
 
@@ -96,19 +113,19 @@ public sealed class PathfindingSettings
 
     /// <summary>
     /// Whether larger races keep their size relative to a human (footprint in proportion, acceleration divided by the size), instead of the flat
-    /// human values Dimencia's mod gives every race.
+    /// human values for every race.
     /// </summary>
     [Setting("Scale by race size (next start)", Hint = "On: a wide race's footprint is scaled (a Beak Thing 16 to 13 in Balanced) and it gets "
-        + "the acceleration target divided by its size. Off: every wide race gets 4.5 and every race the full acceleration target, near "
-        + "Dimencia's mod; amphibious races (fishmen, raptors, turtles, leviathans) are left alone, as in that mod.", SubGroup = Bodies,
+        + "the acceleration target divided by its size. Off: every wide race gets 4.5 and every race the full acceleration target; "
+        + "amphibious races (fishmen, raptors, turtles, leviathans) are left alone.", SubGroup = Bodies,
         VisibleWhen = nameof(TuneBodies))]
     public bool ScaleBySize { get; set; } = true;
 
     /// <summary>
     /// The least <c>pathfind acceleration</c> a human-sized race gets (never lowered).
     /// </summary>
-    [Setting("Acceleration at least (next start)", Hint = "RACE pathfind acceleration: humans 20, Garru and bulls 4. SCAR's mod sets 24, "
-        + "Dimencia's 30. Races already quicker keep their value.", Min = 10, Max = 60, Step = 1, SubGroup = Bodies,
+    [Setting("Acceleration at least (next start)", Hint = "RACE pathfind acceleration: humans 20, Garru and bulls 4. Balanced 24, "
+        + "Aggressive 30. Races already quicker keep their value.", Min = 10, Max = 60, Step = 1, SubGroup = Bodies,
         VisibleWhen = nameof(TuneBodies))]
     public float Acceleration { get; set; } = 24;
 
@@ -123,7 +140,7 @@ public sealed class PathfindingSettings
     /// <summary>
     /// The <c>water avoidance</c> a lifted land race's paths use.
     /// </summary>
-    [Setting("Water avoidance", Hint = "RACE water avoidance: Greenlanders 6, Shek 10. SCAR's mod sets 9, Dimencia's 30. The player's own "
+    [Setting("Water avoidance", Hint = "RACE water avoidance: Greenlanders 6, Shek 10. Balanced 9, Aggressive 30. The player's own "
         + "characters count half, as in the base game.", Min = 0, Max = 40, Step = 1, SubGroup = Routes, VisibleWhen = nameof(AvoidHazards))]
     public float HazardAvoidance { get; set; } = 9;
 
@@ -145,9 +162,180 @@ public sealed class PathfindingSettings
     /// <summary>
     /// The road preference of the player's characters while <see cref="PlayerRoads"/> is on.
     /// </summary>
-    [Setting("Player road preference", Hint = "0 never takes the roads. The base game's Nameless 0.3, SCAR's mod 0.1, Dimencia's 0.36.", Min = 0,
+    [Setting("Player road preference", Hint = "0 never takes the roads. The base game's Nameless 0.3, Aggressive 0.36.", Min = 0,
         Max = 1, Step = 0.02, SubGroup = Routes, VisibleWhen = nameof(PlayerRoads))]
     public float RoadPreference { get; set; } = 0.3f;
+
+    /// <summary>
+    /// Whether the region guard is installed at the game's start (<see cref="MeitouPathfinding.Engine.EngineGuards"/>): an exact path search whose
+    /// goal is proven out of the walker's reach is skipped. No profile governs it; it changes no answer.
+    /// </summary>
+    [Setting("Skip hopeless searches (next start)", Hint = "Skips a path search that cannot succeed: the goal lies outside the area the walker "
+        + "can reach at its size (a nook or sliver narrower than its body), proven from region labels made in the background. The game would "
+        + "search every polygon it can reach (up to 100,000, a tenth of a second each) and find nothing; the answer is the same, only sooner. "
+        + "Every player in multiplayer needs the mod (the game checks that mods match). Takes effect after a restart.", SubGroup = Engine,
+        Header = true)]
+    public bool SkipHopelessSearches { get; set; } = true;
+
+    /// <summary>
+    /// Whether the search memo is installed at the game's start: a costly search asked again with exactly the same inputs on the same navmesh and
+    /// door state gets the remembered outcome. No profile governs it; it changes no answer.
+    /// </summary>
+    [Setting("Remember repeated requests (next start)", Hint = "Remembers costly path searches (1,000 polygons and more) by everything they "
+        + "read: the same walker size and costs, the same start and goal points, the same navmesh and door state. Asked again, the remembered "
+        + "result is given instead of searching again; any navmesh change or door opened or closed forgets them all. Bounded memory (512 "
+        + "searches). The answer is the same, only sooner. Takes effect after a restart.", SubGroup = Engine)]
+    public bool RememberRepeatedRequests { get; set; } = true;
+
+    /// <summary>
+    /// Whether an NPC that got no path waits longer before its next walk (1.3.0; <see cref="Engine.Walkers"/>).
+    /// </summary>
+    [Setting("Back off after unreachable answers", Hint = "An NPC whose walk found no path (a goal behind a shut gate, an island) waits "
+        + "2 s before asking again as in the base game, then 4, 8, 16, 32 and at most 60 s for each further no-path while it stays where it is. "
+        + "Repeated Provisional answers for the same walk (a search that stopped at its limit) count too, from the second on. A full path "
+        + "found, any door opened or shut, or a move ends the wait, so a gate that opens is answered at once. Player characters never "
+        + "wait. Changes NPC behaviour. Acts at once.", SubGroup = WalkerFixes, Header = true)]
+    public bool BackOffUnreachable { get; set; } = true;
+
+    /// <summary>
+    /// Whether an NPC stuck off the navmesh at the block limit is put back on its path (1.3.0).
+    /// </summary>
+    [Setting("Recover walkers stuck off the navmesh", Hint = "An NPC whose walk is blocked so often that the game would give it up, standing on "
+        + "something with no navmesh (more than 6 above or below it), is put back on the last waypoint it passed that is on the navmesh (at most "
+        + "30 away) and asks again; on the navmesh, when it can reach the waypoint before but not its next one, it steps back to that one. At "
+        + "most once a minute per walker; never a player character. Changes NPC behaviour. Acts at once.", SubGroup = WalkerFixes)]
+    public bool RecoverOffMesh { get; set; } = true;
+
+    /// <summary>
+    /// Whether a long NPC step is tested in short pieces (1.3.0).
+    /// </summary>
+    [Setting("Test long steps in pieces", Hint = "Characters far from the camera move in long steps. The game tests a step only where it ends, "
+        + "so on a steep stair a step that ends below the stair is refused and the walker stops. This walks a step longer than 5 in pieces of 3, as a walker at normal speed steps, and "
+        + "takes it when every piece stands. NPCs only. Changes NPC behaviour. Acts at once.", SubGroup = WalkerFixes)]
+    public bool LongStepsInPieces { get; set; } = true;
+
+    /// <summary>
+    /// Whether the movement wall test takes walls only from an NPC's own floor (1.3.0).
+    /// </summary>
+    [Setting("Walls from the walker's own floor only", Hint = "The game's wall test takes walls up to 16 above or below a walker, so in a "
+        + "building whose floors are closer than that a wall of the floor below can hold a walker in place. This leaves out a wall whose height "
+        + "is nearer another floor than the walker's own (floors within 1.5 of its own count as its own). One floor, or floors 32 or more apart: "
+        + "unchanged. 1.3.3: also leaves out an edge where the floor goes on across it at the same height (a seam between two navmesh "
+        + "pieces that were never joined, as in some modded buildings). NPCs only. Changes NPC behaviour. Acts at once.",
+        SubGroup = WalkerFixes)]
+    public bool WallFloorBand { get; set; } = true;
+
+    /// <summary>
+    /// The region guard's counters; read-only.
+    /// </summary>
+    [Setting("Searches skipped", Hint = "Hopeless searches skipped this session, the polygons they would have expanded (an estimate: the "
+        + "walker's region, at most the limit), and how many would have run to the 100,000 limit (read-only).", SubGroup = SoFar, MaxLength = 300)]
+    public string EngineSkipped
+    {
+        get => Shown.Skipped;
+        set { }
+    }
+
+    /// <summary>
+    /// The memo's counters; read-only.
+    /// </summary>
+    [Setting("Repeated searches remembered", Hint = "Searches answered from the memo this session and the polygons they would have expanded "
+        + "(read-only).", SubGroup = SoFar, MaxLength = 300)]
+    public string EngineRemembered
+    {
+        get => Shown.Remembered;
+        set { }
+    }
+
+    /// <summary>
+    /// The labelling's counters; read-only.
+    /// </summary>
+    [Setting("Region labels", Hint = "Zone meshes labelled in the background and the time it took (read-only).", SubGroup = SoFar, MaxLength = 300)]
+    public string EngineLabels
+    {
+        get => Shown.Labels;
+        set { }
+    }
+
+    /// <summary>
+    /// Whether each guard runs, and its faults; read-only.
+    /// </summary>
+    [Setting("Guards", Hint = "Whether each guard is active, and faults caught in their code (3 turn them off for the session). A guard is "
+        + "left out at start when this MeitouClient version's path search differs from the one it was proven on (read-only).", SubGroup = SoFar,
+        MaxLength = 300)]
+    public string EngineState
+    {
+        get => Shown.Engine;
+        set { }
+    }
+
+    /// <summary>
+    /// Whether the walker fixes' world side runs (1.3.1: beside the guards' rows, so it shows whenever they do); read-only.
+    /// </summary>
+    [Setting("Walker fixes so far", Hint = "Whether the walker fixes' system runs in the world, and how many of the four fixes the world uses (the "
+        + "host's switches, sent to the world; read-only). The four rows below: each fix's switch, how often it acted since the game started and "
+        + "faults caught in its code.", SubGroup = SoFar, MaxLength = 300)]
+    public string WalkersInForce
+    {
+        get => Shown.Walkers;
+        set { }
+    }
+
+    /// <summary>
+    /// The back-off's state and counters; read-only.
+    /// </summary>
+    [Setting("Back-off so far", Hint = "The switch as the world uses it; no-path and repeated Provisional answers that made an NPC wait, the walk "
+        + "asks held, and faults (read-only).", SubGroup = SoFar, MaxLength = 300)]
+    public string WalkerBackOffRow
+    {
+        get => Shown.BackOff;
+        set { }
+    }
+
+    /// <summary>
+    /// The back-off's follower part (1.3.2): its counters; read-only.
+    /// </summary>
+    [Setting("Back-off for followers so far", Hint = "Under the back-off switch (1.3.2): NPC followers that got no path, or the same "
+        + "Provisional answer again, and waited longer before their next path ask; asks held; runs ended early because the follower, its slot or "
+        + "its leader moved, the leader changed or a door changed (read-only).", SubGroup = SoFar, MaxLength = 300)]
+    public string WalkerFollowersRow
+    {
+        get => Shown.Followers;
+        set { }
+    }
+
+    /// <summary>
+    /// The off-mesh recovery's state and counters; read-only.
+    /// </summary>
+    [Setting("Off-mesh recovery so far", Hint = "The switch as the world uses it; walkers put back on the navmesh (from off it, or from just "
+        + "beside it: 1.3.2), path cursors stepped back, and faults (read-only).", SubGroup = SoFar, MaxLength = 300)]
+    public string WalkerRecoverRow
+    {
+        get => Shown.Recover;
+        set { }
+    }
+
+    /// <summary>
+    /// The long steps' state and counters; read-only.
+    /// </summary>
+    [Setting("Long steps so far", Hint = "The switch as the world uses it; long steps taken in pieces, and faults (read-only).", SubGroup = SoFar,
+        MaxLength = 300)]
+    public string WalkerLongStepsRow
+    {
+        get => Shown.LongSteps;
+        set { }
+    }
+
+    /// <summary>
+    /// The floor band's state and counters; read-only.
+    /// </summary>
+    [Setting("Wall floor band so far", Hint = "The switch as the world uses it; wall tests that left out a wall of another floor, walls left out "
+        + "because the floor goes on across them at the same height (seams: 1.3.3), and faults (read-only).", SubGroup = SoFar, MaxLength = 300)]
+    public string WalkerFloorBandRow
+    {
+        get => Shown.FloorBand;
+        set { }
+    }
 
     /// <summary>
     /// What the races got at this start, and what the next start will give them when that differs; read-only.
@@ -200,4 +388,44 @@ sealed class InForceTexts
     /// The button's action.
     /// </summary>
     public Action? Show { get; set; }
+
+    /// <summary>
+    /// The "Searches skipped" text.
+    /// </summary>
+    public string Skipped { get; set; } = "none yet";
+
+    /// <summary>
+    /// The "Repeated searches remembered" text.
+    /// </summary>
+    public string Remembered { get; set; } = "none yet";
+
+    /// <summary>
+    /// The "Region labels" text.
+    /// </summary>
+    public string Labels { get; set; } = "none yet";
+
+    /// <summary>
+    /// The "Guards" text.
+    /// </summary>
+    public string Engine { get; set; } = "not installed";
+
+    /// <summary>
+    /// The "Walker fixes so far" text: whether the walkers system runs.
+    /// </summary>
+    public string Walkers { get; set; } = "waiting for a world";
+
+    /// <summary>The "Back-off so far" text.</summary>
+    public string BackOff { get; set; } = "waiting for a world";
+
+    /// <summary>The "Back-off for followers so far" text (1.3.2).</summary>
+    public string Followers { get; set; } = "waiting for a world";
+
+    /// <summary>The "Off-mesh recovery so far" text.</summary>
+    public string Recover { get; set; } = "waiting for a world";
+
+    /// <summary>The "Long steps so far" text.</summary>
+    public string LongSteps { get; set; } = "waiting for a world";
+
+    /// <summary>The "Wall floor band so far" text.</summary>
+    public string FloorBand { get; set; } = "waiting for a world";
 }

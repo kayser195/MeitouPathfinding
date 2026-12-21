@@ -45,7 +45,7 @@ static class WaterTests
         ("off: the game's values", c =>
         {
             c.Equal(6f, Factor(5, Off), "hivers 5 keep factor 6");
-            c.Equal(3.5f, Factor(6, Off, player: true), "a player's Greenlander 3.5, as the original");
+            c.Equal(3.5f, Factor(6, Off, player: true), "a player's Greenlander 3.5, as in the base game");
         }),
         ("the route command keeps every field", c =>
         {

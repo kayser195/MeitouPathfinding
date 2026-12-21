@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- MeitouPathfinding's engine guards (1.2.0): the region guard and the search memo, Harmony patches on MeitouClient's navmesh search that
+       change no answer. A library of its own so the mod and the scratch lab (../../PathfindingLab) run the same code. Built like the mod:
+       against the release's reference package by default, or an installed MeitouClient release folder (-p:MeitouGameDir=...). Shipped next
+       to MeitouPathfinding.dll in the mod folder (listed in meitou.json's assemblies). -->
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>MeitouPathfinding.Engine</AssemblyName>
+    <RootNamespace>MeitouPathfinding.Engine</RootNamespace>
+    <Version>1.3.3</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(MeitouGameDir)' == ''">
+    <PackageReference Include="Meitou.References" Version="0.33.0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MeitouGameDir)' != ''">
+    <Reference Include="MeitouClient" HintPath="$(MeitouGameDir)/MeitouClient.dll" Private="false" />
+    <Reference Include="Meitou.Simulation" HintPath="$(MeitouGameDir)/Meitou.Simulation.dll" Private="false" />
+    <Reference Include="Meitou.Core" HintPath="$(MeitouGameDir)/Meitou.Core.dll" Private="false" />
+    <Reference Include="Meitou.Data" HintPath="$(MeitouGameDir)/Meitou.Data.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(MeitouGameDir)/0Harmony.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MeitouPathfinding.Tests" />
+  </ItemGroup>
+
+</Project>

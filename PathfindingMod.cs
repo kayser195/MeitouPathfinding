@@ -2,23 +2,26 @@ using Meitou.Game.Host.Input;
 using Meitou.Modding;
 using Meitou.Simulation;
 using MeitouPathfinding.Bodies;
+using MeitouPathfinding.Engine;
 using MeitouPathfinding.Routes;
 using MeitouPathfinding.Ui;
 
 namespace MeitouPathfinding;
 
 /// <summary>
-/// Dimencia's Pathfinding Fix (workshop 3437399704, built on SCAR's Pathfinding Fix, workshop 2424904535) as a MeitouClient code mod. The
-/// originals are data mods giving fixed lists of races fixed values (Dimencia's: footprint 2.5, acceleration 30 and water avoidance 30 on 44
-/// races, the player faction's road preference 0.36); this mod reaches every race, vanilla or modded, sizes the values per race and splits them
-/// by when the game reads them:
+/// Pathfinding tuning for MeitouClient: race footprint, acceleration and water avoidance and the player's road preference, for every race,
+/// vanilla or modded, sized per race and split by when the game reads them:
 /// <list type="bullet">
 /// <item>at the game's start, a data pass (<see cref="RaceEdits"/>) for footprint and acceleration, which combat and formations read from the
 /// race: only races wider than 4.5 get a smaller footprint, never below 4.5 (humans, whose footprint the navmesh's gate labelling reads, keep
 /// theirs), and races holding the placeholder values get the human's acceleration;</item>
 /// <item>live, a tick system (<see cref="RouteSystem"/>) for water avoidance and the player's road preference, which each path request
 /// reads from the character, sent by the host as a networked command (<see cref="RouteLink"/>);</item>
-/// <item>profiles, a key to step through them, "In force" rows and a check for the original mods.</item>
+/// <item>profiles, a key to step through them, "In force" rows and a check for data mods that tune the same race values;</item>
+/// <item>at the game's start, the engine guards (<see cref="EngineGuards"/>, 1.2.0): Harmony patches on MeitouClient's navmesh search that skip
+/// searches proven hopeless and remember costly ones, leaving every answer as it was;</item>
+/// <item>live, the walker fixes (<see cref="Walkers"/>, 1.3.0): Harmony patches on the movement code and the AI's walk request, each behind its
+/// own switch, sent by the host as a networked command (<see cref="WalkerLink"/>, <see cref="WalkerSystem"/>); they change NPC behaviour only.</item>
 /// </list>
 /// </summary>
 public sealed class PathfindingMod : IMod, IModDataPhase
@@ -61,13 +64,22 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         var upgrades = SavedSettings.Upgrades(settings);
         if (upgrades.Count == 0) profiles.Reconcile();
 
+        // The saved values are loaded by AddSettings: the guards are installed as they say, for the whole session.
+        EngineGuards.Install(context.Harmony, new EngineOptions(settings.SkipHopelessSearches, settings.RememberRepeatedRequests), context.Log);
+
+        // The walker fixes' patches are installed for the whole session; each does nothing until the world's tuning switches it on.
+        Walkers.Install(context.Harmony, context.Log);
+
         var worlds = new WorldCounter();
         context.RegisterCommand("route-tuning", new RouteTuningCodec(), RouteLink.Allow);
+        context.RegisterCommand("walker-tuning", new WalkerTuningCodec(), WalkerLink.Allow);
         context.AddSystem("routes", build => new RouteSystem(build.Data, worlds), SystemAnchor.End);
+        context.AddSystem("walkers", _ => new WalkerSystem(), SystemAnchor.End);
 
         var routes = new RouteLink(settings, worlds, context.Enqueue, () => context.Tick);
-        var originals = new OriginalMods(context.Data.Files, context.Log);
-        var host = new HostSide(settings, profiles, routes, originals, s_bodies, upgrades, context.Log);
+        var walkers = new WalkerLink(settings, worlds, context.Enqueue, () => context.Tick);
+        var overlapping = new OverlappingMods(context.Data.Files, context.Log);
+        var host = new HostSide(settings, profiles, routes, walkers, overlapping, s_bodies, upgrades, context.Log);
         settings.Shown.Show = host.Show;
         host.Refresh();
 
@@ -76,6 +88,7 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         context.AddKeyAction("cycle-profile", "Pathfinding: next profile", _ => profiles.Next(),
             Binding.Of(Key.N).With(KeyModifiers.Ctrl | KeyModifiers.Shift));
 
-        context.Log($"loaded: profile {settings.Profile}; races {settings.Shown.Races}; routes {RouteTuning.From(settings).Describe()}.");
+        context.Log($"loaded: profile {settings.Profile}; races {settings.Shown.Races}; routes {RouteTuning.From(settings).Describe()}; "
+            + (upgrades.Count > 0 ? "older settings carried over at the first frame (the switches then follow)." : WalkerLink.From(settings).Describe() + "."));
     }
 }

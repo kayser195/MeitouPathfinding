@@ -33,9 +33,14 @@ sealed class RouteLink(PathfindingSettings settings, WorldCounter worlds, Action
     /// <summary>
     /// Once a frame: sends the tuning when it changed or a world became ready since the last; nothing on the title screen. True when it sent.
     /// </summary>
-    public bool Frame(ModFrame frame)
+    public bool Frame(ModFrame frame) => Frame(frame.TitleOpen);
+
+    /// <summary>
+    /// <see cref="Frame(ModFrame)"/> without the frame view (the tests' host): <paramref name="titleOpen"/> as the frame says.
+    /// </summary>
+    public bool Frame(bool titleOpen)
     {
-        if (frame.TitleOpen)
+        if (titleOpen)
         {
             _sent = null;
             return false;

@@ -125,7 +125,7 @@ static class SettingsTests
 
                 var profiles = new ProfileSync(group, settings);
                 var upgrades = SavedSettings.Upgrades(settings);
-                c.That(upgrades.Count == 4, $"{name}: four values to carry over", upgrades.Count.ToString());
+                c.That(upgrades.Count == 8, $"{name}: eight values to carry over (four of 1.1.0, four walker fixes of 1.3.0)", upgrades.Count.ToString());
                 profiles.Upgrade(upgrades);
                 profiles.Reconcile();
                 c.That(settings.Profile == profile, $"{name}: still {profile} after the carry-over, not Custom", settings.Profile.ToString());
@@ -135,6 +135,42 @@ static class SettingsTests
                 c.That(!group.Settings.First(s => s.Key == nameof(PathfindingSettings.SettingsLayout)).IsDefault,
                     $"{name}: the layout is kept in the file");
             }
+        }),
+        ("1.2.2 files (layout 2) get the walker fixes as their profile has them", c =>
+        {
+            foreach (var (profile, on) in new[] { (PathProfile.VanillaSafe, false), (PathProfile.Balanced, true), (PathProfile.Aggressive, true),
+                         (PathProfile.Custom, true) })
+            {
+                var saved = SavedSettings.FromJson(Json(new() { ["Profile"] = profile.ToString(), ["SettingsLayout"] = "2" }), ModId);
+                c.That(saved.SettingsLayout == PathfindingSettings.CurrentLayout, $"{profile}: layout raised to 3");
+                c.That(saved.BackOffUnreachable == on && saved.RecoverOffMesh == on && saved.LongStepsInPieces == on && saved.WallFloorBand == on,
+                    $"{profile}: walker fixes {(on ? "on" : "off")}");
+                var layout2 = new PathfindingSettings { Profile = profile, SettingsLayout = 2 };
+                var upgrades = SavedSettings.Upgrades(layout2);
+                c.That(upgrades.Count == 5, $"{profile}: four walker fixes and the layout to carry over", upgrades.Count.ToString());
+            }
+        }),
+        ("the walker fixes: live settings, governed by the profile, off in VanillaSafe", c =>
+        {
+            string[] keys = [nameof(PathfindingSettings.BackOffUnreachable), nameof(PathfindingSettings.RecoverOffMesh),
+                nameof(PathfindingSettings.LongStepsInPieces), nameof(PathfindingSettings.WallFloorBand)];
+            foreach (string key in keys)
+            {
+                c.That(!PathfindingSettings.RestartOnly.Contains(key), $"{key} acts at once");
+                c.That(ProfileSync.Governed.Contains(key), $"{key} governed by the profile");
+                c.That(Equals(ProfileSync.PresetValue(key, PathProfile.VanillaSafe), false), $"{key} off in VanillaSafe");
+                c.That(Equals(ProfileSync.PresetValue(key, PathProfile.Balanced), true), $"{key} on in Balanced");
+                c.That(Equals(ProfileSync.PresetValue(key, PathProfile.Aggressive), true), $"{key} on in Aggressive");
+                c.That(Equals(typeof(PathfindingSettings).GetProperty(key)!.GetValue(new PathfindingSettings()), true), $"{key} defaults to Balanced's");
+            }
+            var t = Routes.WalkerLink.From(new PathfindingSettings { WallFloorBand = false });
+            c.That(t.BackOff && t.Recover && t.LongSteps && !t.FloorBand, "the tuning follows the settings");
+            var codec = new Routes.WalkerTuningCodec();
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) codec.Write(w, new Routes.WalkerTuningCommand(t) { Tick = 7 });
+            ms.Position = 0;
+            using var r = new BinaryReader(ms);
+            c.That(codec.Read(r, 7).Tuning == t, "the command crosses the wire unchanged");
         }),
         ("the page: retired and internal settings hidden, the new ones shown", c =>
         {

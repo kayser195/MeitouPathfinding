@@ -63,6 +63,18 @@ static class SavedSettings
     {
         if (settings.SettingsLayout >= PathfindingSettings.CurrentLayout) return [];
 
+        // Layout 2 (1.1.0 to 1.2.2) lacks the walker fixes (1.3.0): each takes its profile's value (Custom: Balanced's, on), so a VanillaSafe
+        // file stays VanillaSafe.
+        bool walkers = settings.Profile != PathProfile.VanillaSafe;
+        (string, object)[] walkerFixes =
+        [
+            (nameof(PathfindingSettings.BackOffUnreachable), walkers),
+            (nameof(PathfindingSettings.RecoverOffMesh), walkers),
+            (nameof(PathfindingSettings.LongStepsInPieces), walkers),
+            (nameof(PathfindingSettings.WallFloorBand), walkers),
+        ];
+        if (settings.SettingsLayout == 2) return [.. walkerFixes, (nameof(PathfindingSettings.SettingsLayout), PathfindingSettings.CurrentLayout)];
+
         float scale = Math.Clamp(settings.HumanFootprint / RaceRule.DefaultFootprint, 0.5f, 1f);
         float liftBelow = settings.Profile switch
         {
@@ -75,6 +87,7 @@ static class SavedSettings
             (nameof(PathfindingSettings.WideFootprintScale), scale),
             (nameof(PathfindingSettings.HazardLiftBelow), liftBelow),
             (nameof(PathfindingSettings.HumanFootprint), new PathfindingSettings().HumanFootprint),
+            .. walkerFixes,
             (nameof(PathfindingSettings.SettingsLayout), PathfindingSettings.CurrentLayout),
         ];
     }
