@@ -36,11 +36,22 @@ public sealed record TargetCheck(TargetSpec Spec, MethodBase? Method, int Actual
 /// <param name="NextStart">The off-mesh start tries, the one reader of the scratch's failed region: patched (the skipped search is run first).</param>
 /// <param name="LastSearchReached">The ground of the last search, read after the nearest-point search: patched (a remembered search answers it).</param>
 /// <param name="All">Every target: the patched ones and the anchors the proof of identical answers reads.</param>
+/// <param name="ReachedRanges">From 0.45.0: the ground of the last search as key ranges (NavQuery.LastSearchReachedRanges), the reader that took
+/// LastSearchReached's place: patched (a remembered nearest-point search answers it with the ranges it remembered, any other is run first). With
+/// it the memo also keeps each search's Exhaustive and HitLimit flags and gives them back with a remembered answer (0.46.1 reads
+/// LastSearchExhaustive right after a nearest-point search, without running a skipped one first). Null before 0.45.0.</param>
+/// <param name="HitLimit">From 0.41.0: the scratch has a HitLimit flag (a failed search stopped at the iteration limit) beside Exhaustive, set
+/// and cleared with it by the game; the guards clear it wherever they clear Exhaustive.</param>
 public sealed record TargetSet(string Versions, TargetSpec FindCorridor, TargetSpec Search, TargetSpec FindPath, TargetSpec NextStart,
-    TargetSpec LastSearchReached, TargetSpec[] All)
+    TargetSpec LastSearchReached, TargetSpec[] All, TargetSpec? ReachedRanges = null, bool HitLimit = false)
 {
     /// <summary>The patched targets in their roles.</summary>
-    public IEnumerable<TargetSpec> Patched => [FindCorridor, Search, FindPath, NextStart, LastSearchReached];
+    public IEnumerable<TargetSpec> Patched => ReachedRanges is null
+        ? [FindCorridor, Search, FindPath, NextStart, LastSearchReached]
+        : [FindCorridor, Search, FindPath, NextStart, LastSearchReached, ReachedRanges];
+
+    /// <summary>Whether the memo keeps the scratch's flags with each search and gives them back (the sets with key ranges).</summary>
+    public bool KeepsFlags => ReachedRanges is not null;
 }
 
 /// <summary>
@@ -54,6 +65,8 @@ public static class Targets
 {
     const string Query = "Meitou.Simulation.Navigation.NavQuery";
     const string Walk = "Meitou.Simulation.Navigation.NavmeshWalkability";
+    const string Mesh = "Meitou.Simulation.Navigation.ZoneNavMesh";
+    const string Flood = "Meitou.Simulation.Navigation.GateCodeFlood";
 
     /// <summary>The largest IL body RyuJIT inlines without AggressiveInlining (DEFAULT_MAX_INLINE_SIZE).</summary>
     public const int MaxInlineIl = 100;
@@ -122,8 +135,95 @@ public static class Targets
             "RoadExitProof"], 1303, false),
     ]);
 
+    /// <summary>The A* entry from 0.41.0: it also sets the scratch's HitLimit flag (a failed search stopped at the iteration limit).</summary>
+    public static readonly TargetSpec FindCorridor041 = FindCorridor with { IlSize = 402 };
+
+    /// <summary>The exact path entry from 0.41.0: it clears HitLimit with Exhaustive before it looks for the goal polygon.</summary>
+    public static readonly TargetSpec TryFindCorridor041 = TryFindCorridor with { IlSize = 148 };
+
+    /// <summary>The ground of the last search from 0.45.0 (counts the closed polygons first, then fills an array of that size: the same result).</summary>
+    public static readonly TargetSpec LastSearchReached045 = LastSearchReached with { IlSize = 188 };
+
+    /// <summary>The ground of the last search as sorted key ranges, from 0.45.0 (read by UnreachableOrSnap, and from 0.46.1 by LongRoute).</summary>
+    public static readonly TargetSpec ReachedRanges045 = new(Query, "LastSearchReachedRanges", [], 345, true);
+
+    /// <summary>
+    /// The anchors of From038 the later sets keep as they are: the off-mesh start's failed region now also counts a search that stopped at the
+    /// limit (AddReachedByFailed, 104 bytes from 0.41.0) and is given in each set; the rest are the same from 0.38.1 to 0.46.2. Also, from
+    /// 0.41.0, the gate flood (GateCodeFlood.Search and AddSearched), the one caller of AddZonesOfLastSearch: it reads the whole scratch after
+    /// its own search, which the guards never skip or remember (its walker has DoorsClosed set); and the two road legs that read the scratch's
+    /// flags from 0.46.1 (LongRoute, TryPartialRoadStep), with each version's size, so a change in them turns the guards off.
+    /// </summary>
+    static readonly TargetSpec[] Later =
+    [
+        new(Query, "Relax", ["CorridorSearch&", "Node", "ZoneNavMesh", "Int32", "NavRef", "Single"], 473, false),
+        new(Query, "SqueezeOut", ["CorridorSearch&"], 142, false),
+        new(Query, "Fits", ["NavRef", "Int32", "NavRef", "Single"], 36, false),
+        new(Query, "Clears", ["NavRef", "NavRef", "Vector3", "Vector3", "Boolean", "Boolean", "Single"], 150, false),
+        new(Query, "IsDoorClosed", ["ZoneNavMesh", "Int32"], 48, false),
+        new(Query, "AddReachedByFailed", ["HashSet`1"], 104, false),
+        new(Query, "AddZonesOfLastSearch", ["HashSet`1"], 99, false),
+        new(Query, "FindPathToward", ["Vector3", "Vector3", "NavAgent"], 107, false),
+        new(Query, "FindPath", ["Vector3", "Vector3", "NavAgent", "Func`2", "NavRef&"], 48, false),
+        new(Query, "TryCanReach", ["Vector3", "Vector3", "NavAgent", "Func`2"], 16, false),
+        new(Walk, "FindPath", ["Vector3", "Vector3", "NavAgent", "List`1"], 347, false),
+        new(Walk, "Exact", ["NavQuery", "Vector3", "Vector3", "NavAgent", "Boolean"], 254, false),
+        new(Walk, "UnreachableOrSnap", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Nullable`1", "Int32", "PathResult", "List`1", "RoadWaypoint[]",
+            "Int32", "List`1", "RoadExitProof"], 385, false),
+        new(Walk, "ContinueRoad", ["Vector3", "Vector3", "RoadWaypoint[]", "Int32", "RoadExitProof", "NavAgent"], 550, false),
+        new(Walk, "WalkRoadWaypoints", ["NavWorld&", "Vector3", "Vector3", "RoadWaypoint[]", "Int32", "NavAgent", "Boolean", "Boolean", "Int32",
+            "RoadExitProof"], 1303, false),
+        new(Flood, "Search", ["Vector3", "Vector3", "HashSet`1"], 101, false),
+        new(Flood, "AddSearched", ["HashSet`1"], 107, false),
+    ];
+
+    static TargetSpec LongRoute(int il) => new(Walk, "LongRoute", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Boolean", "List`1"], il, false);
+
+    static TargetSpec PartialRoadStep(int il) => new(Walk, "TryPartialRoadStep",
+        ["NavWorld&", "NavQuery&", "List`1", "Vector3", "Vector3", "Single", "NavAgent", "Boolean", "Vector3", "Boolean&"], il, false);
+
+    /// <summary>
+    /// MeitouClient 0.41.0 and 0.42.0 (the same IL in every target): the search sets HitLimit beside Exhaustive and the exact path entry clears
+    /// both; the failed region (AddReachedByFailed, read by NextStart only, after the guards run a skipped search for real) also counts a search
+    /// at the limit. Otherwise as 0.40.0 (PathfindingLab results compat-0.41-0.42-report.md, compat-0.43-0.46-report.md, stage3-134-report.md).
+    /// </summary>
+    public static readonly TargetSet From041 = new("0.41.0, 0.42.0", FindCorridor041, Search, TryFindCorridor041, NextStart, LastSearchReached,
+    [
+        FindCorridor041, Search, TryFindCorridor041, NextStart, LastSearchReached,
+        new(Query, "Expand", ["CorridorSearch&", "Node", "ZoneNavMesh", "Int32"], 253, false),
+        new(Walk, "Remembered", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Nullable`1", "Int32"], 212, false),
+        .. Later, LongRoute(582), PartialRoadStep(353),
+    ], HitLimit: true);
+
+    /// <summary>The anchors from 0.45.0: the search walks a polygon's edges through ZoneNavMesh.EdgesOf (the neighbours, then the zone's own
+    /// links, as before), and the game's unreachable memory keeps key ranges (Remembered tests them with NavKeyRange.Contains).</summary>
+    static readonly TargetSpec[] From045Core =
+    [
+        FindCorridor041, Search, TryFindCorridor041, NextStart, LastSearchReached045, ReachedRanges045,
+        new(Query, "Expand", ["CorridorSearch&", "Node", "ZoneNavMesh", "Int32"], 155, false),
+        new(Mesh, "EdgesOf", ["Int32"], 38, false),
+        new(Mesh + "+LocalEdges", "Next", ["Int32&", "Int32&"], 137, false),
+        new(Walk, "Remembered", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Nullable`1", "Int32"], 211, false),
+        .. Later,
+    ];
+
+    /// <summary>
+    /// MeitouClient 0.45.0: the ground of a nearest-point search is read as key ranges (LastSearchReachedRanges, by UnreachableOrSnap, for the
+    /// game's unreachable memory): patched like LastSearchReached, and the memo keeps the ranges with a nearest-point search.
+    /// </summary>
+    public static readonly TargetSet From045 = new("0.45.0", FindCorridor041, Search, TryFindCorridor041, NextStart, LastSearchReached045,
+        [.. From045Core, LongRoute(582), PartialRoadStep(353)], ReachedRanges045, HitLimit: true);
+
+    /// <summary>
+    /// MeitouClient 0.46.1 and 0.46.2 (the same IL in every target): as 0.45.0, and LongRoute and TryPartialRoadStep read the scratch's
+    /// Exhaustive flag (NavQuery.get_LastSearchExhaustive, an anchor: too small to patch) right after a nearest-point search that found a path, so
+    /// a remembered one gives the flags back as the search left them.
+    /// </summary>
+    public static readonly TargetSet From046 = new("0.46.1, 0.46.2", FindCorridor041, Search, TryFindCorridor041, NextStart, LastSearchReached045,
+        [.. From045Core, LongRoute(453), PartialRoadStep(417), new(Query, "get_LastSearchExhaustive", [], 18, false)], ReachedRanges045, HitLimit: true);
+
     /// <summary>Every set, newest first.</summary>
-    public static readonly TargetSet[] Sets = [From038, Before038];
+    public static readonly TargetSet[] Sets = [From046, From045, From041, From038, Before038];
 
     /// <summary>The targets of the set for 0.33.0 to 0.37.0 (kept for callers of 1.2.0).</summary>
     public static TargetSpec[] All => Before038.All;
@@ -176,13 +276,28 @@ public static class Targets
 /// <summary>
 /// Fast access to NavQuery's private members the guards read and call, built once by <see cref="Build"/> (null when one is missing, which turns
 /// the guards off): the per-thread scratch and its Exhaustive flag, the private FindCorridor (to run a skipped search when its scratch is read),
-/// the clearance rule (Fits), the door rule (IsDoorClosed), Search's iteration count and the two limits.
+/// the clearance rule (Fits), the door rule (IsDoorClosed), Search's iteration count and the two limits; from 0.41.0 the scratch's HitLimit
+/// flag, and from 0.45.0 the game's own LastSearchReachedRanges (the memo keeps its answer for a nearest-point search).
 /// </summary>
 sealed class Access
 {
     public required Func<object?> Scratch { get; init; }
     public required Action<object, bool> SetExhaustive { get; init; }
     public required Func<object, bool> GetExhaustive { get; init; }
+
+    /// <summary>The scratch's HitLimit flag (null before 0.41.0, whose scratch has none).</summary>
+    public Action<object, bool>? SetHitLimit { get; init; }
+    public Func<object, bool>? GetHitLimit { get; init; }
+
+    /// <summary>NavQuery.LastSearchReachedRanges (a NavKeyRange[], as an object: the type is new in 0.45.0); null before 0.45.0.</summary>
+    public Func<object>? ReachedRanges { get; init; }
+
+    /// <summary>Sets both flags (HitLimit only where the scratch has it).</summary>
+    public void SetFlags(object scratch, bool exhaustive, bool hitLimit)
+    {
+        SetExhaustive(scratch, exhaustive);
+        SetHitLimit?.Invoke(scratch, hitLimit);
+    }
     public required Func<NavQuery, NavRef, Vector3, NavRef, Vector3, NavAgent, bool, string?, long, NavQuery.Corridor?> FindCorridor { get; init; }
     public required Func<NavQuery, NavRef, int, NavRef, float, bool> Fits { get; init; }
     public required Func<NavQuery, ZoneNavMesh, int, bool> IsDoorClosed { get; init; }
@@ -191,7 +306,9 @@ sealed class Access
     public required int SqueezeCluster { get; init; }
 
     /// <summary>The accessors, or the reason they could not be made.</summary>
-    public static (Access? Access, string? Problem) Build(MethodInfo findCorridor, MethodInfo search)
+    /// <param name="hitLimit">Whether the set's scratch has the HitLimit flag (required then).</param>
+    /// <param name="ranges">The set's LastSearchReachedRanges, or null.</param>
+    public static (Access? Access, string? Problem) Build(MethodInfo findCorridor, MethodInfo search, bool hitLimit = false, MethodInfo? ranges = null)
     {
         try
         {
@@ -203,6 +320,10 @@ sealed class Access
             if (scratchField is null || scratchType is null || exhaustive?.FieldType != typeof(bool) || scratchField.FieldType != scratchType)
                 return (null, "NavQuery's search scratch is not as expected");
             if (scratchField.GetCustomAttribute<ThreadStaticAttribute>() is null) return (null, "the search scratch is not per thread");
+            var hit = hitLimit ? scratchType.GetField("HitLimit") : null;
+            if (hitLimit && hit?.FieldType != typeof(bool)) return (null, "the search scratch has no HitLimit flag");
+            if (ranges is not null && (!ranges.IsStatic || ranges.GetParameters().Length != 0 || !ranges.ReturnType.IsArray))
+                return (null, "LastSearchReachedRanges is not as expected");
 
             var tuple = search.ReturnType;
             var item3 = tuple.GetField("Item3");
@@ -235,6 +356,26 @@ sealed class Access
                     il.Emit(OpCodes.Ldarg_0);
                     il.Emit(OpCodes.Castclass, scratchType);
                     il.Emit(OpCodes.Ldfld, exhaustive);
+                    il.Emit(OpCodes.Ret);
+                }),
+                SetHitLimit = hit is null ? null : Emit<Action<object, bool>>("SetHitLimit", typeof(void), [typeof(object), typeof(bool)], il =>
+                {
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Castclass, scratchType);
+                    il.Emit(OpCodes.Ldarg_1);
+                    il.Emit(OpCodes.Stfld, hit);
+                    il.Emit(OpCodes.Ret);
+                }),
+                GetHitLimit = hit is null ? null : Emit<Func<object, bool>>("GetHitLimit", typeof(bool), [typeof(object)], il =>
+                {
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Castclass, scratchType);
+                    il.Emit(OpCodes.Ldfld, hit);
+                    il.Emit(OpCodes.Ret);
+                }),
+                ReachedRanges = ranges is null ? null : Emit<Func<object>>("ReachedRanges", typeof(object), [], il =>
+                {
+                    il.Emit(OpCodes.Call, ranges);
                     il.Emit(OpCodes.Ret);
                 }),
                 Iterations = Emit<Func<object, int>>("Iterations", typeof(int), [typeof(object)], il =>

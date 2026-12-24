@@ -2,13 +2,13 @@
 
   <!-- MeitouClient code mod (docs/modding.md "Writing a mod"): a class library on the game's runtime, referencing the game's assemblies and
        0Harmony without copying them (the game supplies them). The Release output folder is the mod folder: copy it to
-       <Kenshi>/mods/MeitouPathfinding/ (MeitouPathfinding.dll, MeitouPathfinding.Engine.dll, meitou.json, MeitouPathfinding.mod, the Workshop .info and .img, licenses/). -->
+       <Kenshi>/mods/MeitouPathfinding/ (MeitouPathfinding.dll, MeitouPathfinding.Engine.dll, meitou.json, MeitouPathfinding.mod, the Workshop .info and .img). -->
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>MeitouPathfinding</AssemblyName>
     <RootNamespace>MeitouPathfinding</RootNamespace>
-    <Version>1.3.3</Version>
+    <Version>2.1.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -60,7 +60,6 @@
     <None Include="MeitouPathfinding.mod" CopyToOutputDirectory="PreserveNewest" />
     <None Include="_MeitouPathfinding.info" CopyToOutputDirectory="PreserveNewest" />
     <None Include="_MeitouPathfinding.img" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="licenses/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The .mod must be a real FCS file (type 16 or 17 header, 0 records): MeitouClient refuses one shorter than its 4-byte file type or of a

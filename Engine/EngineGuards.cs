@@ -43,6 +43,10 @@ public readonly record struct EngineCounters(
 /// skipped search is run for real first and nothing is skipped inside; and the ground after a nearest-point search (LastSearchReached), which a
 /// remembered nearest-point search answers from the ground it remembered, and which runs the skipped search otherwise. So the scratch is as the
 /// game's own wherever it is read. The search counters (NavQuery.Stats) count only what ran.
+/// <para>From MeitouClient 0.41.0 the scratch also has a HitLimit flag (a failed search stopped at the iteration limit), cleared here wherever
+/// Exhaustive is. From 0.45.0 the nearest-point ground is read as key ranges (LastSearchReachedRanges), answered like LastSearchReached; and the
+/// memo keeps the flags a search left and gives them back with its answer, since from 0.46.1 LongRoute and TryPartialRoadStep read Exhaustive
+/// right after a nearest-point search that found a path (such a search is never skipped, only remembered).</para>
 /// </summary>
 public static class EngineGuards
 {
@@ -53,6 +57,9 @@ public static class EngineGuards
     static LabelStore? s_labels;
     static SearchMemo? s_memo;
     static volatile bool s_guardOn, s_memoOn, s_installed, s_patched;
+
+    /// <summary>The set's memo entries keep the scratch's flags (<see cref="TargetSet.KeepsFlags"/>).</summary>
+    static volatile bool s_keepFlags;
     static GuardState s_guardState = GuardState.Off, s_memoState = GuardState.Off;
     static string? s_guardWhy, s_memoWhy;
     static Action<string> s_log = _ => { };
@@ -139,13 +146,15 @@ public static class EngineGuards
         Set = set;
 
         MethodInfo Of(TargetSpec s) => Targets.Method(checks.First(c => c.Spec == s));
-        var (access, problem) = Access.Build(Of(set.FindCorridor), Of(set.Search));
+        var (access, problem) = Access.Build(Of(set.FindCorridor), Of(set.Search), set.HitLimit,
+            set.ReachedRanges is { } ranges ? Of(ranges) : null);
         if (access is null)
         {
             Refuse(problem!);
             return;
         }
         s_access = access;
+        s_keepFlags = set.KeepsFlags;
         s_labels ??= new LabelStore(access.Fits);
         s_memo ??= new SearchMemo();
 
@@ -157,6 +166,7 @@ public static class EngineGuards
             harmony.Patch(Of(set.FindPath), prefix: Hook(nameof(FindPathPrefix), Priority.Normal), postfix: Hook(nameof(FindPathPostfix), Priority.Normal));
             harmony.Patch(Of(set.NextStart), prefix: Hook(nameof(NextStartPrefix), Priority.First), finalizer: Hook(nameof(NextStartFinalizer), Priority.Last));
             harmony.Patch(Of(set.LastSearchReached), prefix: Hook(nameof(LastSearchPrefix), Priority.First));
+            if (set.ReachedRanges is { } r) harmony.Patch(Of(r), prefix: Hook(nameof(RangesPrefix), Priority.First));
             s_patched = true;
         }
         catch (Exception e)
@@ -297,7 +307,8 @@ public static class EngineGuards
             {
                 var doors = __instance.Doors;
                 var key = new MemoKey(__instance.World, doors, doors?.Version ?? 0, start, startPoint, goal, goalPoint, agent, partial, startDoor);
-                if (s_memo!.Find(key) is { } hit)
+                // Where the flags are given back, they need the thread's scratch: on a thread that has none yet, the search runs (and is stored).
+                if ((!s_keepFlags || access.Scratch() is not null) && s_memo!.Find(key) is { } hit)
                 {
                     Interlocked.Increment(ref s_memoHits);
                     Interlocked.Add(ref s_memoPolygons, hit.Iterations);
@@ -319,12 +330,17 @@ public static class EngineGuards
     }
 
     /// <summary>
-    /// After a skipped or remembered search: the thread's scratch is marked not exhaustive (a reader the guards do not cover, another mod's,
-    /// then reads "nothing reached" rather than an older search's ground), and the search is kept to run for real when the scratch is read.
+    /// After a skipped or remembered search: the thread's scratch is marked not exhaustive and, from 0.41.0, not at the limit (a reader the
+    /// guards do not cover, another mod's, then reads "nothing reached" rather than an older search's ground), and the search is kept to run for
+    /// real when the scratch is read. A remembered search whose flags were kept (from 0.45.0) leaves them as it left them when it ran.
     /// </summary>
     static void Leave(Access access, Virtual v)
     {
-        if (access.Scratch() is { } scratch) access.SetExhaustive(scratch, false);
+        if (access.Scratch() is { } scratch)
+        {
+            if (v.Memo?.Flags is { } flags) access.SetFlags(scratch, flags.Exhaustive, flags.HitLimit);
+            else access.SetFlags(scratch, false, false);
+        }
         t_virtual = v;
     }
 
@@ -353,10 +369,15 @@ public static class EngineGuards
             var key = ticket.Key;
             if ((__instance.Doors?.Version ?? 0) != key.DoorVersion) return;
 
-            // A nearest-point search's caller reads the ground it closed (LastSearchReached) right after it: kept with it.
-            long[]? reached = key.Partial ? NavQuery.LastSearchReached() : null;
+            // A nearest-point search's caller reads the ground it closed (LastSearchReached, from 0.45.0 LastSearchReachedRanges) right after
+            // it: kept with it. From 0.45.0 also the flags the search left in the scratch.
+            var access = s_access!;
+            long[]? reached = key.Partial && access.ReachedRanges is null ? NavQuery.LastSearchReached() : null;
+            Array? ranges = key.Partial && access.ReachedRanges is { } read ? (Array)read() : null;
+            (bool, bool)? flags = s_keepFlags && access.Scratch() is { } scratch
+                ? (access.GetExhaustive(scratch), access.GetHitLimit?.Invoke(scratch) ?? false) : null;
             var entry = new MemoEntry(__result is null ? null : [.. __result.Polygons], __result?.Start ?? default, __result?.Goal ?? default,
-                __result?.Iterations ?? t_iterations, reached);
+                __result?.Iterations ?? t_iterations, reached, ranges, flags);
             s_memo!.Store(key, entry);
         }
         catch (Exception e)
@@ -368,8 +389,9 @@ public static class EngineGuards
     static void FindPathPrefix(out long __state) => __state = t_searches;
 
     /// <summary>
-    /// The exact path entry's postfix (NavQuery.FindPath, or TryFindCorridor from 0.38.1): when it found a start but no goal, it cleared the scratch's Exhaustive flag without searching; a skipped
-    /// search run later for its scratch must then leave the flag cleared too.
+    /// The exact path entry's postfix (NavQuery.FindPath, or TryFindCorridor from 0.38.1): when it found a start but no goal, it cleared the
+    /// scratch's Exhaustive flag (from 0.41.0 also HitLimit) without searching; a skipped search run later for its scratch must then leave the
+    /// flags cleared too.
     /// </summary>
     static void FindPathPostfix(long __state, ref NavRef start)
     {
@@ -399,6 +421,23 @@ public static class EngineGuards
         return true;
     }
 
+    /// <summary>
+    /// LastSearchReachedRanges' prefix (from 0.45.0): a remembered nearest-point search answers with the ranges it remembered (a new array each
+    /// time: the game's caller owns it); any other is run first. The game's own method also fills two buffers of the scratch that only it reads.
+    /// </summary>
+    static bool RangesPrefix(ref object __result)
+    {
+        if (t_virtual is not { } v) return true;
+
+        if (v.Memo?.Ranges is { } ranges)
+        {
+            __result = ranges.Clone();
+            return false;
+        }
+        Materialize();
+        return true;
+    }
+
     /// <summary>Runs the thread's skipped or remembered search for real, so the scratch is the one the game would have.</summary>
     static void Materialize()
     {
@@ -409,7 +448,7 @@ public static class EngineGuards
         try
         {
             access.FindCorridor(v.Query, v.Start, v.StartPoint, v.Goal, v.GoalPoint, v.Agent, v.Partial, v.StartDoor, 0);
-            if (v.Cleared && access.Scratch() is { } scratch) access.SetExhaustive(scratch, false);
+            if (v.Cleared && access.Scratch() is { } scratch) access.SetFlags(scratch, false, false);
             Interlocked.Increment(ref s_materialized);
         }
         catch (Exception e)

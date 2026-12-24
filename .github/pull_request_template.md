@@ -8,7 +8,7 @@
 
 ## Profile or setting touched
 
-<!-- VanillaSafe, Balanced, Aggressive, or the setting (e.g. "Human footprint radius"). -->
+<!-- VanillaSafe, Balanced, Aggressive, or the setting (e.g. "Wide race footprint scale"). -->
 
 ## How it was tested
 
@@ -16,5 +16,5 @@
 
 ## Licence
 
-- [ ] I agree that this contribution may be shared under the Creative Commons Attribution-ShareAlike 4.0 licence, with the credit in the
-      README's *Credits* section kept.
+- [ ] I agree that this contribution may be shared under the MIT licence, and it contains no code copied from MeitouClient and no values
+      taken from another mod.

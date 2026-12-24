@@ -20,6 +20,12 @@ public readonly struct MemoKey : IEquatable<MemoKey>
     public readonly bool Partial, DoorsClosed;
     public readonly string? StartDoor;
 
+    /// <summary>
+    /// The hazard state the search runs under (2.1.0, <see cref="HazardLayer.KeyNow"/>): null when the layer leaves the search alone, so such a
+    /// key is 2.0.0's. Searches under different hazard states cost polygons differently and are never given each other's outcome.
+    /// </summary>
+    public readonly object? Hazard = HazardLayer.KeyNow;
+
     public MemoKey(NavWorld world, NavDoors? doors, int doorVersion, NavRef start, Vector3 startPoint, NavRef goal, Vector3 goalPoint, NavAgent agent,
         bool partial, string? startDoor)
     {
@@ -36,7 +42,7 @@ public readonly struct MemoKey : IEquatable<MemoKey>
         ReferenceEquals(World, o.World) && ReferenceEquals(Doors, o.Doors) && DoorVersion == o.DoorVersion && Start == o.Start && Goal == o.Goal
         && _sx == o._sx && _sy == o._sy && _sz == o._sz && _gx == o._gx && _gy == o._gy && _gz == o._gz && _radius == o._radius
         && _shallow == o._shallow && _waist == o._waist && _deep == o._deep && Partial == o.Partial && DoorsClosed == o.DoorsClosed
-        && string.Equals(StartDoor, o.StartDoor, StringComparison.Ordinal);
+        && string.Equals(StartDoor, o.StartDoor, StringComparison.Ordinal) && Equals(Hazard, o.Hazard);
 
     public override bool Equals(object? obj) => obj is MemoKey k && Equals(k);
 
@@ -54,21 +60,35 @@ public readonly struct MemoKey : IEquatable<MemoKey>
         h.Add(_radius);
         h.Add(_shallow);
         h.Add(Partial);
+        if (Hazard is not null) h.Add(Hazard);
         return h.ToHashCode();
     }
 }
 
 /// <summary>
 /// A remembered search's outcome: the corridor's polygons (null: no corridor), its start and end points and iterations, and for a nearest-point
-/// search the ground it closed (NavQuery.LastSearchReached's answer, read right after it by the caller).
+/// search the ground it closed (NavQuery.LastSearchReached's answer, read right after it by the caller; from MeitouClient 0.45.0 instead
+/// LastSearchReachedRanges' answer, a NavKeyRange[]). From 0.45.0 also the scratch's flags the search left (<see cref="Flags"/>: Exhaustive and
+/// HitLimit), given back with the remembered answer.
 /// </summary>
-public sealed class MemoEntry(NavRef[]? polygons, Vector3 start, Vector3 goal, int iterations, long[]? reached)
+public sealed class MemoEntry(NavRef[]? polygons, Vector3 start, Vector3 goal, int iterations, long[]? reached, Array? ranges = null,
+    (bool Exhaustive, bool HitLimit)? flags = null)
 {
     public readonly NavRef[]? Polygons = polygons;
     public readonly Vector3 Start = start, Goal = goal;
     public readonly int Iterations = iterations;
     public readonly long[]? Reached = reached;
+
+    /// <summary>LastSearchReachedRanges' answer after the search (a NavKeyRange[]), or null.</summary>
+    public readonly Array? Ranges = ranges;
+
+    /// <summary>The scratch's Exhaustive and HitLimit flags after the search, or null when not kept.</summary>
+    public readonly (bool Exhaustive, bool HitLimit)? Flags = flags;
+
     internal long Used;
+
+    /// <summary>What the entry counts against <see cref="SearchMemo.MaxReached"/>: its ground's polygon keys, or its key ranges.</summary>
+    internal long Weight => Reached?.Length ?? Ranges?.Length ?? 0;
 
     /// <summary>A new corridor equal to the one remembered (a new list each time: the caller owns it), or null.</summary>
     public NavQuery.Corridor? Corridor() => Polygons is null ? null : new NavQuery.Corridor([.. Polygons], Start, Goal, Iterations);
@@ -77,9 +97,9 @@ public sealed class MemoEntry(NavRef[]? polygons, Vector3 start, Vector3 goal, i
 /// <summary>
 /// The search memo: outcomes of costly searches (at least <see cref="MinIterations"/>) by everything they read (<see cref="MemoKey"/>), so an
 /// identical search later gives the remembered outcome instead of searching again. Bounded (least recently used out past
-/// <see cref="MaxEntries"/> entries or <see cref="MaxReached"/> polygon keys of ground), thread-safe; everything is dropped when a search comes
-/// on another world, door table or door version than the one remembered (an older world's or version's entry could never be asked for again
-/// except by a search still running on it).
+/// <see cref="MaxEntries"/> entries or <see cref="MaxReached"/> polygon keys or key ranges of ground), thread-safe; everything is dropped when
+/// a search comes on another world, door table or door version than the one remembered (an older world's or version's entry could never be
+/// asked for again except by a search still running on it).
 /// </summary>
 public sealed class SearchMemo
 {
@@ -105,8 +125,19 @@ public sealed class SearchMemo
         if (!_entries.TryGetValue(key, out var e)) return null;
 
         Volatile.Write(ref e.Used, Interlocked.Increment(ref _clock));
+        if (key.Hazard is not null) t_lastHit = e;
         return e;
     }
+
+    /// <summary>
+    /// The entry the last <see cref="Find"/> on this thread gave for a key with a hazard state, since <see cref="ClearLastHit"/> (2.1.0: the hazard
+    /// layer reads a remembered search's iterations, to tell a search the limit cut short from one that failed outright).
+    /// </summary>
+    [ThreadStatic] static MemoEntry? t_lastHit;
+
+    public static MemoEntry? LastHit => t_lastHit;
+
+    public static void ClearLastHit() => t_lastHit = null;
 
     /// <summary>Remembers <paramref name="entry"/> under <paramref name="key"/>, dropping what is out of date or over the bounds.</summary>
     public void Store(in MemoKey key, MemoEntry entry)
@@ -121,9 +152,9 @@ public sealed class SearchMemo
             }
 
             entry.Used = Interlocked.Increment(ref _clock);
-            if (_entries.TryGetValue(key, out var old)) _reached -= old.Reached?.Length ?? 0;
+            if (_entries.TryGetValue(key, out var old)) _reached -= old.Weight;
             _entries[key] = entry;
-            _reached += entry.Reached?.Length ?? 0;
+            _reached += entry.Weight;
             _stored++;
             while (_entries.Count > MaxEntries || _reached > MaxReached && _entries.Count > 1) EvictOldestLocked();
         }
@@ -158,7 +189,7 @@ public sealed class SearchMemo
         }
         if (!any) return;
 
-        if (_entries.TryRemove(oldest, out var gone)) _reached -= gone.Reached?.Length ?? 0;
+        if (_entries.TryRemove(oldest, out var gone)) _reached -= gone.Weight;
         _evicted++;
     }
 }

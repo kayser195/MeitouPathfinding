@@ -7,6 +7,17 @@ out/
 .vscode/
 .idea/
 
+# Built releases kept locally (binaries of earlier versions) and archives
+releases/
+*.zip
+*.7z
+
+# Editor and system files
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
 # Scratch and backup files
 *.bak
 *.orig

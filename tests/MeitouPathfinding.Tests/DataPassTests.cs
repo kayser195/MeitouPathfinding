@@ -102,14 +102,26 @@ static class DataPassTests
             var (outcome, changes) = Pass(data, new BodyTuning(false, 1, true, 20, false));
             c.That(changes.Count == 0 && outcome.Placeholders == 0, "no change", changes.Count.ToString());
         })),
-        ("Aggressive: wide races floored, humans and the small left alone", c => Run(c, (c, data) =>
+        ("Balanced: wide races to their body (half hull), humans and the small left alone", c => Run(c, (c, data) =>
         {
-            var (outcome, changes) = Pass(data, new BodyTuning(true, 0.625f, true, 30, true));
+            var (outcome, changes) = Pass(data, new BodyTuning(true, 1f, true, 24, true));
+            c.That(Float(changes, Greenlander, "pathfind footprint radius") is null, "Greenlander footprint untouched");
+            c.Equal(24f, Float(changes, Greenlander, "pathfind acceleration") ?? -1, "Greenlander acceleration 24");
+            c.Equal(5f, Float(changes, Bonedog, "pathfind footprint radius") ?? -1, "Bonedog 10, hull 10: 5");
+            c.That(Float(changes, Garru, "pathfind footprint radius") is null, "Garru 7, hull 15: keeps 7");
+            c.Equal(24f / 1.75f, Float(changes, Garru, "pathfind acceleration") ?? -1, "Garru acceleration 24 / 1.75");
+            c.Equal(20f, Float(changes, Leviathan, "pathfind footprint radius") ?? -1, "Leviathan 40, hull 40 here: 20");
+            c.Equal(5f, Float(changes, ModdedDog, "pathfind footprint radius") ?? -1, "a modded dog the same as the Bonedog");
+            c.That(outcome.Footprints == 4, "four footprints: Bonedog, Leviathan, the modded giant and dog", outcome.Footprints.ToString());
+        })),
+        ("Aggressive: the body footprint x0.9, floored at 4.5, humans and the small left alone", c => Run(c, (c, data) =>
+        {
+            var (outcome, changes) = Pass(data, new BodyTuning(true, 0.9f, true, 30, true));
             c.That(Float(changes, Greenlander, "pathfind footprint radius") is null, "Greenlander footprint untouched");
             c.Equal(30f, Float(changes, Greenlander, "pathfind acceleration") ?? -1, "Greenlander acceleration 30");
-            c.Equal(6.25f, Float(changes, Bonedog, "pathfind footprint radius") ?? -1, "Bonedog 6.25");
-            c.Equal(4.5f, Float(changes, Garru, "pathfind footprint radius") ?? -1, "Garru 4.5");
-            c.Equal(25f, Float(changes, Leviathan, "pathfind footprint radius") ?? -1, "Leviathan 25 (sized)");
+            c.Equal(4.5f, Float(changes, Bonedog, "pathfind footprint radius") ?? -1, "Bonedog 5 x 0.9 floored to 4.5");
+            c.Equal(6.3f, Float(changes, Garru, "pathfind footprint radius") ?? -1, "Garru 7 x 0.9");
+            c.Equal(18f, Float(changes, Leviathan, "pathfind footprint radius") ?? -1, "Leviathan 20 x 0.9 (sized)");
             c.That(Float(changes, Leviathan, "pathfind acceleration") is null, "Leviathan acceleration 3 kept");
             c.That(Float(changes, Fishman, "pathfind footprint radius") is null, "fishman footprint untouched");
             c.That(Float(changes, VanillaLookalike, "pathfind footprint radius") is null, "vanilla lookalike footprint untouched");
@@ -123,9 +135,9 @@ static class DataPassTests
             c.That(changes.Values.All(r => !r.Floats.ContainsKey("water avoidance") && !r.Floats.ContainsKey("hull size X")),
                 "no water or hull written");
         })),
-        ("flat mode: amphibious races untouched, wide land races 4.5", c => Run(c, (c, data) =>
+        ("flat mode: water-loving races untouched, wide land races 4.5", c => Run(c, (c, data) =>
         {
-            var (_, changes) = Pass(data, new BodyTuning(true, 0.625f, false, 30, true));
+            var (_, changes) = Pass(data, new BodyTuning(true, 0.9f, false, 30, true));
             c.That(!changes.ContainsKey(Leviathan), "Leviathan untouched");
             c.That(!changes.ContainsKey(ModdedGiant), "a modded amphibious giant untouched");
             c.That(!changes.ContainsKey(Fishman), "fishman untouched");

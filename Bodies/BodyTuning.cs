@@ -3,8 +3,8 @@ using System.Globalization;
 namespace MeitouPathfinding.Bodies;
 
 /// <summary>
-/// The race tuning of one start: whether the profile's footprint and acceleration apply (<see cref="On"/>), the wide-race footprint scale,
-/// whether races are sized, the acceleration target, and the placeholder fix, which applies on its own.
+/// The race tuning of one start: whether the profile's footprint and acceleration apply (<see cref="On"/>), the scale of a wide race's body
+/// footprint, whether races are sized, the acceleration target, and the placeholder fix, which applies on its own.
 /// </summary>
 readonly record struct BodyTuning(bool On, float Scale, bool BySize, float Acceleration, bool FixPlaceholders)
 {
@@ -12,7 +12,7 @@ readonly record struct BodyTuning(bool On, float Scale, bool BySize, float Accel
     /// The tuning <paramref name="s"/> asks for.
     /// </summary>
     public static BodyTuning From(PathfindingSettings s) =>
-        new(s.TuneBodies, s.WideFootprintScale, s.ScaleBySize, s.Acceleration, s.FixPlaceholderRaces);
+        new(s.TuneBodies, s.HullFootprintScale, s.ScaleBySize, s.Acceleration, s.FixPlaceholderRaces);
 
     /// <summary>
     /// The tuning in words, for the log and the "In force" rows.
@@ -23,8 +23,8 @@ readonly record struct BodyTuning(bool On, float Scale, bool BySize, float Accel
         if (!On) return "base game values, " + placeholders;
 
         string footprint = BySize
-            ? "races wider than 4.5 x" + Num(Scale) + " (at least 4.5)"
-            : "races wider than 4.5 set to 4.5 (flat, amphibious left alone)";
+            ? "races wider than 4.5 at the smaller of footprint and half hull" + (Scale == 1 ? "" : " x" + Num(Scale)) + " (at least 4.5)"
+            : "races wider than 4.5 set to 4.5 (flat, water-loving left alone)";
         string acceleration = "acceleration at least " + Num(Acceleration) + (BySize ? " (less for large races)" : "");
         return footprint + ", " + acceleration + ", " + placeholders;
     }
@@ -47,7 +47,8 @@ readonly record struct RaceResult(float Footprint, float Acceleration, bool Plac
 
 /// <summary>
 /// The per-race rule (docs: README "Per-race rules"). Footprints only shrink, and only for races wider than <see cref="WideFrom"/>, never below
-/// it; acceleration only rises; the placeholder fix raises acceleration alone.
+/// it: sized, a race gets the smaller of its footprint and half its hull width (its body, <c>hull size X</c>), times the scale; acceleration only
+/// rises; the placeholder fix raises acceleration alone.
 /// </summary>
 static class RaceRule
 {
@@ -64,9 +65,10 @@ static class RaceRule
     public const float WideFrom = 4.5f;
 
     /// <summary>
-    /// The <c>water avoidance</c> at and below which a race is amphibious (fishmen −3, leviathans −4, raptors and turtles −10).
+    /// Whether a race likes water: any negative <c>water avoidance</c> in its data (the Crab −1, fishmen −3, leviathans −4, raptors and turtles
+    /// −10). Every other race is a land race (2.0.0; 1.x drew the line at −2, so the Crab counted as a land race).
     /// </summary>
-    public const float AmphibiousAt = -2;
+    public static bool IsWaterLoving(float water) => water < 0;
 
     /// <summary>
     /// The value every placeholder field holds.
@@ -87,7 +89,7 @@ static class RaceRule
         bool placeholder = tuning.FixPlaceholders && IsPlaceholder(race) && acceleration < HumanAcceleration;
         if (placeholder) acceleration = HumanAcceleration;
 
-        var (footprint, tuned) = Profile(race.Footprint, acceleration, race.Water, human, tuning);
+        var (footprint, tuned) = Profile(race.Footprint, acceleration, race.Water, race.HullX, human, tuning);
         return new RaceResult(footprint, tuned, placeholder);
     }
 
@@ -100,28 +102,34 @@ static class RaceRule
         && race.HullX == PlaceholderValue && race.HullY == PlaceholderValue && race.HullZ == PlaceholderValue;
 
     /// <summary>
-    /// The profile's footprint and acceleration for a race: unchanged when the tuning is off, the footprint unknown, or (flat mode) the race
-    /// amphibious.
+    /// The profile's footprint and acceleration for a race of hull width <paramref name="hullX"/> (NaN when it has none): unchanged when the
+    /// tuning is off, the footprint unknown, or (flat mode) the race water-loving.
     /// </summary>
-    public static (float Footprint, float Acceleration) Profile(float footprint, float acceleration, float water, float human, BodyTuning tuning)
+    public static (float Footprint, float Acceleration) Profile(float footprint, float acceleration, float water, float hullX, float human,
+        BodyTuning tuning)
     {
         if (!tuning.On || footprint <= 0 || human <= 0) return (footprint, acceleration);
-        if (!tuning.BySize && water <= AmphibiousAt) return (footprint, acceleration);
+        if (!tuning.BySize && IsWaterLoving(water)) return (footprint, acceleration);
 
         float size = tuning.BySize ? MathF.Max(1, footprint / human) : 1;
-        return (Footprint(footprint, human, tuning), MathF.Max(acceleration, tuning.Acceleration / size));
+        return (Footprint(footprint, hullX, human, tuning), MathF.Max(acceleration, tuning.Acceleration / size));
     }
 
     /// <summary>
-    /// A race's footprint: as it is at or below <see cref="WideFrom"/>; wider, scaled (sized) or the human's scaled one (flat), never below
-    /// <see cref="WideFrom"/> nor above its own.
+    /// A race's body footprint: the smaller of its footprint and half its hull width; its footprint when it has no hull width.
     /// </summary>
-    static float Footprint(float footprint, float human, BodyTuning tuning)
+    public static float Body(float footprint, float hullX) => hullX > 0 && float.IsFinite(hullX) ? MathF.Min(footprint, hullX / 2) : footprint;
+
+    /// <summary>
+    /// A race's footprint: as it is at or below <see cref="WideFrom"/>; wider, its body footprint scaled (sized) or the human's scaled one
+    /// (flat), never below <see cref="WideFrom"/> nor above its own.
+    /// </summary>
+    static float Footprint(float footprint, float hullX, float human, BodyTuning tuning)
     {
         if (footprint <= WideFrom) return footprint;
 
         float scale = Math.Clamp(tuning.Scale, 0, 1);
-        float target = tuning.BySize ? footprint * scale : human * scale;
+        float target = tuning.BySize ? Body(footprint, hullX) * scale : human * scale;
         return Math.Clamp(target, WideFrom, footprint);
     }
 }

@@ -40,6 +40,7 @@ static class ChainTests
         public readonly ModSettingsGroup Group;
         public readonly ProfileSync Profiles;
         public readonly WalkerLink Walkers;
+        public readonly HazardLink Hazards;
         public readonly HostSide Host;
         public readonly WorldCounter Worlds = new();
         public readonly List<SimCommand> Sent = [];
@@ -52,11 +53,12 @@ static class ChainTests
                 .Invoke([ModId, ModId, Settings]);
             typeof(ModSettingsGroup).GetMethod("Load", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(Group, [saved]);
             Profiles = new ProfileSync(Group, Settings);
-            var upgrades = SavedSettings.Upgrades(Settings);
-            if (upgrades.Count == 0) Profiles.Reconcile();
+            var migration = SavedSettings.Plan(Settings);
+            if (migration.Changes.Count == 0) Profiles.Reconcile();
             var routes = new RouteLink(Settings, Worlds, Sent.Add, () => Tick);
             Walkers = new WalkerLink(Settings, Worlds, Sent.Add, () => Tick);
-            Host = new HostSide(Settings, Profiles, routes, Walkers, new OverlappingMods([], _ => { }), null, upgrades, _ => { });
+            Hazards = new HazardLink(Settings, Worlds, Sent.Add, () => Tick);
+            Host = new HostSide(Settings, Profiles, routes, Walkers, Hazards, new OverlappingMods([], _ => { }), null, migration, _ => { });
             Host.Refresh();
             Group.Changed += Host.Changed;   // as Initialize wires it: a changed profile applies its preset
         }
@@ -117,7 +119,7 @@ static class ChainTests
                     c.That(mod.Settings.Shown.BackOff.StartsWith(expected.BackOff ? "on:" : "off:", StringComparison.Ordinal),
                         $"{name}: the back-off row", mod.Settings.Shown.BackOff);
                 }
-                c.That(mod.Settings.SettingsLayout == PathfindingSettings.CurrentLayout, $"{name}: the file is carried to layout 3");
+                c.That(mod.Settings.SettingsLayout == PathfindingSettings.CurrentLayout, $"{name}: the file is carried to layout {PathfindingSettings.CurrentLayout}");
             }
         }),
         ("chain: a second world (load from a running world) gets the switches again", c =>

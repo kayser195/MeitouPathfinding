@@ -22,6 +22,8 @@ namespace MeitouPathfinding;
 /// searches proven hopeless and remember costly ones, leaving every answer as it was;</item>
 /// <item>live, the walker fixes (<see cref="Walkers"/>, 1.3.0): Harmony patches on the movement code and the AI's walk request, each behind its
 /// own switch, sent by the host as a networked command (<see cref="WalkerLink"/>, <see cref="WalkerSystem"/>); they change NPC behaviour only.</item>
+/// <item>live, the hazard layer (<see cref="HazardLayer"/>, 2.1.0): NPC paths go round hostile placed towns and acidic deep water by a higher
+/// cost, never forbidden, sent by the host as a networked command (<see cref="HazardLink"/>, <see cref="HazardSystem"/>).</item>
 /// </list>
 /// </summary>
 public sealed class PathfindingMod : IMod, IModDataPhase
@@ -61,8 +63,8 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         var settings = new PathfindingSettings();
         var group = context.AddSettings(settings);
         var profiles = new ProfileSync(group, settings);
-        var upgrades = SavedSettings.Upgrades(settings);
-        if (upgrades.Count == 0) profiles.Reconcile();
+        var migration = SavedSettings.Plan(settings);
+        if (migration.Changes.Count == 0) profiles.Reconcile();
 
         // The saved values are loaded by AddSettings: the guards are installed as they say, for the whole session.
         EngineGuards.Install(context.Harmony, new EngineOptions(settings.SkipHopelessSearches, settings.RememberRepeatedRequests), context.Log);
@@ -70,16 +72,23 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         // The walker fixes' patches are installed for the whole session; each does nothing until the world's tuning switches it on.
         Walkers.Install(context.Harmony, context.Log);
 
+        // The hazard layer's patches (2.1.0), for the whole session on a known version; each gives the game's value until the world's hazard
+        // tuning switches the layer on. An unknown version: nothing patched, a notice.
+        HazardLayer.Install(context.Harmony, context.Log);
+
         var worlds = new WorldCounter();
         context.RegisterCommand("route-tuning", new RouteTuningCodec(), RouteLink.Allow);
         context.RegisterCommand("walker-tuning", new WalkerTuningCodec(), WalkerLink.Allow);
+        context.RegisterCommand("hazard-tuning", new HazardTuningCodec(), HazardLink.Allow);
         context.AddSystem("routes", build => new RouteSystem(build.Data, worlds), SystemAnchor.End);
         context.AddSystem("walkers", _ => new WalkerSystem(), SystemAnchor.End);
+        context.AddSystem("hazards", build => new HazardSystem(build.Data), SystemAnchor.End);
 
         var routes = new RouteLink(settings, worlds, context.Enqueue, () => context.Tick);
         var walkers = new WalkerLink(settings, worlds, context.Enqueue, () => context.Tick);
+        var hazards = new HazardLink(settings, worlds, context.Enqueue, () => context.Tick);
         var overlapping = new OverlappingMods(context.Data.Files, context.Log);
-        var host = new HostSide(settings, profiles, routes, walkers, overlapping, s_bodies, upgrades, context.Log);
+        var host = new HostSide(settings, profiles, routes, walkers, hazards, overlapping, s_bodies, migration, context.Log);
         settings.Shown.Show = host.Show;
         host.Refresh();
 
@@ -89,6 +98,6 @@ public sealed class PathfindingMod : IMod, IModDataPhase
             Binding.Of(Key.N).With(KeyModifiers.Ctrl | KeyModifiers.Shift));
 
         context.Log($"loaded: profile {settings.Profile}; races {settings.Shown.Races}; routes {RouteTuning.From(settings).Describe()}; "
-            + (upgrades.Count > 0 ? "older settings carried over at the first frame (the switches then follow)." : WalkerLink.From(settings).Describe() + "."));
+            + (migration.Changes.Count > 0 ? "older settings carried over at the first frame (the switches then follow)." : WalkerLink.From(settings).Describe() + "; " + HazardTuning.From(settings).Describe() + "."));
     }
 }

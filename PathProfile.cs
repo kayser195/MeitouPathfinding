@@ -12,14 +12,14 @@ public enum PathProfile
     VanillaSafe,
 
     /// <summary>
-    /// The default: races wider than 4.5 at 0.8125 of their footprint (at least 4.5), acceleration at least 24, water
-    /// avoidance 9 for land races under 6, roads as the base game.
+    /// The default: races wider than 4.5 at the smaller of their footprint and half their hull width (at least 4.5), acceleration at least 24,
+    /// water avoidance 6 for land races under 6, roads as the base game.
     /// </summary>
     Balanced,
 
     /// <summary>
-    /// The strongest preset: races wider than 4.5 at 0.625 of their footprint (at least 4.5), acceleration at least 30, water
-    /// avoidance 30 for every land race below it, the player's road preference 0.36.
+    /// The strongest preset: Balanced's footprint times 0.9 (at least 4.5), acceleration at least 30, water avoidance 10 for every land race
+    /// under 10, roads as the base game.
     /// </summary>
     Aggressive,
 

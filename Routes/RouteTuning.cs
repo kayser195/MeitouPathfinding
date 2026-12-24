@@ -18,7 +18,7 @@ readonly record struct RouteTuning(bool Hazards, float Hazard, float LiftBelow, 
     /// <summary>
     /// The route settings of <paramref name="s"/>.
     /// </summary>
-    public static RouteTuning From(PathfindingSettings s) => new(s.AvoidHazards, s.HazardAvoidance, s.HazardLiftBelow, s.PlayerRoads, s.RoadPreference);
+    public static RouteTuning From(PathfindingSettings s) => new(s.AvoidHazards, s.WaterAvoidance, s.HazardLiftBelow, s.PlayerRoads, s.RoadPreference);
 
     /// <summary>
     /// The tuning in words, for the "In force" row.

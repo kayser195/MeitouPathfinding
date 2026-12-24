@@ -40,20 +40,27 @@ public sealed class PathfindingSettings
     const string WalkerFixes = "Walker fixes (live, NPCs only)";
 
     /// <summary>
+    /// The sub-group of the hazard layer (2.1.0), which acts at once (the host's settings, sent as the hazard-tuning command).
+    /// </summary>
+    const string Hazards = "Hostile towns and acid water (live, NPCs only)";
+
+    /// <summary>
     /// The settings read only by the data pass at the game's start; a change of one is told to take effect after a restart.
     /// </summary>
     public static readonly IReadOnlySet<string> RestartOnly = new HashSet<string>(StringComparer.Ordinal)
     {
-        nameof(TuneBodies), nameof(WideFootprintScale), nameof(ScaleBySize), nameof(Acceleration), nameof(FixPlaceholderRaces),
+        nameof(TuneBodies), nameof(HullFootprintScale), nameof(ScaleBySize), nameof(Acceleration), nameof(FixPlaceholderRaces),
         nameof(SkipHopelessSearches), nameof(RememberRepeatedRequests),
     };
 
     /// <summary>
     /// The layout of the saved settings this version writes (<see cref="SettingsLayout"/>): 2 since 1.1.0, when the human footprint gave way to
-    /// the wide-race scale and the water lift got its threshold; 3 since 1.3.0, when the walker fixes joined the profiles. A file without it is
-    /// from 1.0.0 and is carried over (<see cref="SavedSettings.Upgrades"/>), as is a layout 2 file (the walker fixes as its profile has them).
+    /// the wide-race scale and the water lift got its threshold; 3 since 1.3.0, when the walker fixes joined the profiles; 4 since 2.0.0, when the
+    /// presets became the mod's own (the footprint scale applies to the half-hull rule, and the water value moved to a new key with a new default).
+    /// 5 since 2.1.0, when the hostile-town and acid-water settings joined the profiles. A file without it is from 1.0.0 and is carried over
+    /// (<see cref="SavedSettings.Upgrades"/>), as are layout 2, 3 and 4 files.
     /// </summary>
-    public const int CurrentLayout = 3;
+    public const int CurrentLayout = 5;
 
     /// <summary>
     /// The profile; choosing one sets the governed settings below.
@@ -66,19 +73,31 @@ public sealed class PathfindingSettings
     /// <summary>
     /// Whether the data pass changes the races' footprint and acceleration.
     /// </summary>
-    [Setting("Tune race footprints and acceleration (next start)", Hint = "Races wider than 4.5 (Garru, bulls, Bonedogs, Beak Things) get a "
-        + "smaller path footprint, never below 4.5, so they detour less; humans and smaller races keep theirs. Quicker acceleration makes "
-        + "characters reach their speed sooner and stop on their spot. Every race, vanilla or modded. Takes effect after a restart.",
+    [Setting("Tune race footprints and acceleration (next start)", Hint = "Races wider than 4.5 whose path footprint is wider than their body "
+        + "(Bonedogs, Beak Things, Cage Beasts, Skimmers) get a smaller one, never below 4.5, so they detour less; humans and smaller races keep "
+        + "theirs. Quicker acceleration makes characters reach their speed sooner and stop on their spot. Every race, vanilla or modded. Takes "
+        + "effect after a restart.",
         SubGroup = Bodies, Header = true)]
     public bool TuneBodies { get; set; } = true;
 
     /// <summary>
-    /// The factor a race wider than <see cref="Bodies.RaceRule.WideFrom"/> has its footprint multiplied by when <see cref="ScaleBySize"/> is on
-    /// (never below <see cref="Bodies.RaceRule.WideFrom"/>).
+    /// The factor the body footprint of a race wider than <see cref="Bodies.RaceRule.WideFrom"/> (the smaller of its footprint and half its hull
+    /// width) is multiplied by when <see cref="ScaleBySize"/> is on (never below <see cref="Bodies.RaceRule.WideFrom"/>, never above its own). 2.0.0;
+    /// the step holds every value 1.x could save.
     /// </summary>
-    [Setting("Wide race footprint scale (next start)", Hint = "A race wider than 4.5 gets its footprint times this, never below 4.5: Balanced "
-        + "0.8125 (a Bonedog 10 to 8.1), Aggressive 0.625 (to 6.25). 1 leaves every footprint as in the data.", Min = 0.5, Max = 1,
-        Step = 0.0625, SubGroup = Bodies, VisibleWhen = nameof(TuneBodies))]
+    [Setting("Wide race footprint scale (next start)", Hint = "A race wider than 4.5 gets the smaller of its footprint and half its hull width "
+        + "(its body), times this, never below 4.5 and never wider than its own: Balanced 1 (a Bonedog 10 to 5, a Beak Thing 16 to 9, a "
+        + "Leviathan 40 to 37.5), Aggressive 0.9 (to 4.5, 8.1 and 33.75). Races no wider than their body (Garru, bulls, crabs) keep theirs at 1.",
+        Min = 0.5, Max = 1, Step = 0.0125, SubGroup = Bodies, VisibleWhen = nameof(TuneBodies))]
+    public float HullFootprintScale { get; set; } = 1f;
+
+    /// <summary>
+    /// Retired in 2.0.0: 1.x's footprint scale (times the race's own footprint, default 0.8125). Kept as a hidden setting so a 1.x settings file
+    /// reads as 1.x wrote it (a default is not kept in the file); <see cref="SavedSettings.Upgrades"/> moves a Custom value to
+    /// <see cref="HullFootprintScale"/>.
+    /// </summary>
+    [Setting("Wide race footprint scale, 1.x (retired)", Hint = "No longer used: 2.0.0 scales the body footprint.", Min = 0.5, Max = 1,
+        Step = 0.0625, SubGroup = Bodies, VisibleWhen = nameof(Retired))]
     public float WideFootprintScale { get; set; } = 0.8125f;
 
     /// <summary>
@@ -115,17 +134,18 @@ public sealed class PathfindingSettings
     /// Whether larger races keep their size relative to a human (footprint in proportion, acceleration divided by the size), instead of the flat
     /// human values for every race.
     /// </summary>
-    [Setting("Scale by race size (next start)", Hint = "On: a wide race's footprint is scaled (a Beak Thing 16 to 13 in Balanced) and it gets "
-        + "the acceleration target divided by its size. Off: every wide race gets 4.5 and every race the full acceleration target; "
-        + "amphibious races (fishmen, raptors, turtles, leviathans) are left alone.", SubGroup = Bodies,
+    [Setting("Scale by race size (next start)", Hint = "On: a wide race's footprint follows its body (a Beak Thing 16 to 9 in Balanced) and it "
+        + "gets the acceleration target divided by its size. Off: every wide race gets 4.5 and every race the full acceleration target; "
+        + "water-loving races (any negative water avoidance: fishmen, crabs, raptors, turtles, leviathans) are left alone.", SubGroup = Bodies,
         VisibleWhen = nameof(TuneBodies))]
     public bool ScaleBySize { get; set; } = true;
 
     /// <summary>
     /// The least <c>pathfind acceleration</c> a human-sized race gets (never lowered).
     /// </summary>
-    [Setting("Acceleration at least (next start)", Hint = "RACE pathfind acceleration: humans 20, Garru and bulls 4. Balanced 24, "
-        + "Aggressive 30. Races already quicker keep their value.", Min = 10, Max = 60, Step = 1, SubGroup = Bodies,
+    [Setting("Acceleration at least (next start)", Hint = "RACE pathfind acceleration: humans 20, Garru and bulls 4. Balanced 24 and "
+        + "Aggressive 30 are a tuning choice: 0.5 s and 0.4 s from standing to the top run speed (12 / acceleration seconds). Races already "
+        + "quicker keep their value.", Min = 10, Max = 60, Step = 1, SubGroup = Bodies,
         VisibleWhen = nameof(TuneBodies))]
     public float Acceleration { get; set; } = 24;
 
@@ -133,22 +153,33 @@ public sealed class PathfindingSettings
     /// Whether land races' paths avoid water more than the race's data says.
     /// </summary>
     [Setting("Raise water avoidance", Hint = "Raises how much a path through water costs, so characters walk round lakes and rivers instead of "
-        + "wading in. MeitouClient already keeps paths from swimming where walking round is quicker; this adds a preference on top. Amphibious "
-        + "races (fishmen, raptors, turtles, leviathans) keep their own value. Acts at once.", SubGroup = Routes, Header = true)]
+        + "wading in. MeitouClient already keeps paths from swimming where walking round is quicker; this adds a preference on top. Water-loving "
+        + "races (any negative water avoidance in the data: fishmen, crabs, raptors, turtles, leviathans) keep their own value. Acts at once.",
+        SubGroup = Routes, Header = true)]
     public bool AvoidHazards { get; set; } = true;
 
     /// <summary>
-    /// The <c>water avoidance</c> a lifted land race's paths use.
+    /// The <c>water avoidance</c> a lifted land race's paths use (2.0.0: a new key, so a 1.x file's value, whose default was 9, still reads as it was).
     /// </summary>
-    [Setting("Water avoidance", Hint = "RACE water avoidance: Greenlanders 6, Shek 10. Balanced 9, Aggressive 30. The player's own "
-        + "characters count half, as in the base game.", Min = 0, Max = 40, Step = 1, SubGroup = Routes, VisibleWhen = nameof(AvoidHazards))]
+    [Setting("Water avoidance", Hint = "RACE water avoidance: Greenlanders 6, Shek 10. Balanced 6: no land race avoids water less than a "
+        + "Greenlander. Aggressive 10: none less than a Shek. The player's own characters count half, as in the base game.", Min = 0, Max = 40,
+        Step = 1, SubGroup = Routes, VisibleWhen = nameof(AvoidHazards))]
+    public float WaterAvoidance { get; set; } = 6;
+
+    /// <summary>
+    /// Retired in 2.0.0: 1.x's water value (default 9), kept hidden so a 1.x file reads as written; <see cref="SavedSettings.Upgrades"/> moves a
+    /// Custom value to <see cref="WaterAvoidance"/>.
+    /// </summary>
+    [Setting("Water avoidance, 1.x (retired)", Hint = "No longer used: see Water avoidance.", Min = 0, Max = 40, Step = 1, SubGroup = Routes,
+        VisibleWhen = nameof(Retired))]
     public float HazardAvoidance { get; set; } = 9;
 
     /// <summary>
     /// Only races whose own <c>water avoidance</c> is under this are lifted to <see cref="HazardAvoidance"/>.
     /// </summary>
     [Setting("Only races with water avoidance under", Hint = "Balanced 6: only races that barely avoid water (hivers 5, Scorchlanders 4) are "
-        + "lifted; Greenlanders (6) and Shek (10) keep theirs. Aggressive 30: every land race below the setting.", Min = 0, Max = 40, Step = 1,
+        + "lifted; Greenlanders (6) and Shek (10) keep theirs. Aggressive 10: every land race under 10 (Greenlanders too); Shek keep theirs.",
+        Min = 0, Max = 40, Step = 1,
         SubGroup = Routes, VisibleWhen = nameof(AvoidHazards))]
     public float HazardLiftBelow { get; set; } = 6;
 
@@ -162,7 +193,8 @@ public sealed class PathfindingSettings
     /// <summary>
     /// The road preference of the player's characters while <see cref="PlayerRoads"/> is on.
     /// </summary>
-    [Setting("Player road preference", Hint = "0 never takes the roads. The base game's Nameless 0.3, Aggressive 0.36.", Min = 0,
+    [Setting("Player road preference", Hint = "0 never takes the roads, 1 always where they lead. The base game's Nameless 0.3. No profile "
+        + "sets it.", Min = 0,
         Max = 1, Step = 0.02, SubGroup = Routes, VisibleWhen = nameof(PlayerRoads))]
     public float RoadPreference { get; set; } = 0.3f;
 
@@ -224,6 +256,73 @@ public sealed class PathfindingSettings
         + "pieces that were never joined, as in some modded buildings). NPCs only. Changes NPC behaviour. Acts at once.",
         SubGroup = WalkerFixes)]
     public bool WallFloorBand { get; set; } = true;
+
+    /// <summary>
+    /// Whether NPC paths avoid the town sites of factions hostile to them (2.1.0, <see cref="Engine.HazardLayer"/>).
+    /// </summary>
+    [Setting("Avoid hostile towns", Hint = "NPC paths go round the placed towns, villages, outposts, slave camps, military bases and prisons of "
+        + "factions hostile to them (either side's relation -30 or below), when a way round costs less than the higher cost inside. Never "
+        + "forbidden: when the only way leads through, they still go. A town holding the walk's start or goal costs nothing extra for that walk. "
+        + "Not spawned camps or nests. Player characters, their squads and faction, and animals are never touched. Acts at once; in "
+        + "multiplayer the host's settings apply.", SubGroup = Hazards, Header = true)]
+    public bool AvoidHostileTowns { get; set; } = true;
+
+    /// <summary>
+    /// The cost factor inside a hostile town site.
+    /// </summary>
+    [Setting("Hostile town cost", Hint = "How many times the normal cost a path pays inside a hostile town. Balanced 3, Aggressive 5.",
+        Min = 1, Max = 10, Step = 0.5, SubGroup = Hazards, VisibleWhen = nameof(AvoidHostileTowns))]
+    public float HostileTownFactor { get; set; } = 3;
+
+    /// <summary>
+    /// Whether NPC paths avoid deep water in acidic-water regions (2.1.0).
+    /// </summary>
+    [Setting("Avoid acid water", Hint = "NPC paths pay more for deep water in the regions whose water is acidic (the game's region data), so "
+        + "they swim it only when a way round costs more. Races immune to acid (hive drones, fishmen) are left alone. Not acid ground or acid "
+        + "rain. Acts at once.", SubGroup = Hazards)]
+    public bool AvoidAcidWater { get; set; } = true;
+
+    /// <summary>
+    /// The cost factor of acidic deep water, times the walker's own water cost.
+    /// </summary>
+    [Setting("Acid water cost", Hint = "How many times its own water cost a walker pays in acidic deep water. 3 in Balanced and Aggressive.",
+        Min = 1, Max = 10, Step = 0.5, SubGroup = Hazards, VisibleWhen = nameof(AvoidAcidWater))]
+    public float AcidWaterFactor { get; set; } = 3;
+
+    /// <summary>
+    /// The cap on a hazard polygon's whole cost factor (0: none).
+    /// </summary>
+    [Setting("Hazard cost cap", Hint = "The highest cost per unit a hostile town or acid water reaches, the walker's own costs included (never "
+        + "below them). 25 keeps water-shy walkers' searches within the game's search limit. 0: no cap.", Min = 0, Max = 100, Step = 1,
+        SubGroup = Hazards)]
+    public float HazardCostCap { get; set; } = 25;
+
+    /// <summary>
+    /// How far from the straight line between start and goal a hazard is looked for.
+    /// </summary>
+    [Setting("Hazard search margin", Hint = "A walk counts a hostile town or acid water only when it lies within this distance of the straight "
+        + "line from start to goal, so walks nowhere near one cost nothing extra to search.", Min = 250, Max = 5000, Step = 50, SubGroup = Hazards)]
+    public float HazardMargin { get; set; } = 1000;
+
+    /// <summary>
+    /// Whether towns of player factions (placed and player-built) count as hostile sites for NPCs hostile to them.
+    /// </summary>
+    [Setting("Player towns count as hostile towns", Hint = "Off by default: NPCs walk to and through the player's outposts as in the base game. "
+        + "On: NPCs of factions hostile to a player faction also go round its towns and outposts.", SubGroup = Hazards)]
+    public bool PlayerOutpostsHostile { get; set; }
+
+    /// <summary>
+    /// The hazard layer's state and counters; read-only.
+    /// </summary>
+    [Setting("Hostile towns and acid water so far", Hint = "The layer's state as the world uses it; NPC searches it touched (and their share), "
+        + "searches that met a higher cost and found a way (detours), exact searches run again at the game's costs after the search limit cut "
+        + "a costed one short, how many of those found the way (a false Unreachable prevented), and faults (read-only).", SubGroup = Hazards,
+        MaxLength = 300)]
+    public string HazardRow
+    {
+        get => Shown.Hazards;
+        set { }
+    }
 
     /// <summary>
     /// The region guard's counters; read-only.
@@ -428,4 +527,7 @@ sealed class InForceTexts
 
     /// <summary>The "Wall floor band so far" text.</summary>
     public string FloorBand { get; set; } = "waiting for a world";
+
+    /// <summary>The "Hostile towns and acid water so far" text (2.1.0).</summary>
+    public string Hazards { get; set; } = "waiting for a world";
 }

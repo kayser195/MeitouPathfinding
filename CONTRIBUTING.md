@@ -36,14 +36,13 @@ only after reading the new code: they are the anchors the identity proof was mad
 
 - **A clear description** of what changed and why.
 - **One change per pull request**, so each can be reviewed and reverted on its own.
-- **The profile or setting it touches** (VanillaSafe, Balanced, Aggressive, or a single setting such as the human footprint radius).
+- **The profile or setting it touches** (VanillaSafe, Balanced, Aggressive, or a single setting such as the wide race footprint scale).
 - **How you tested it in game**: the profile, the situation (a squad through a doorway, a trip past a lake, a town gate...) and what you saw.
 
 The pull request template asks for these.
 
 ## Licence
 
-This mod is shared under the **Creative Commons Attribution-ShareAlike 4.0** licence ([`LICENSE`](LICENSE)). Its Balanced and Aggressive
-preset values come from SCAR's Pathfinding Fix by SCARaw (CC BY-SA 4.0, licence file in [`licenses/`](licenses/)) and Dimencia's
-Pathfinding Fix by D.Mentia. By sending a contribution you agree that it is shared under the same licence. Keep the credit in the README's
-*Credits* and *Licence* sections in anything you change or share.
+This mod is shared under the **MIT** licence ([`LICENSE`](LICENSE)) since 2.0.0. By sending a contribution you agree that it is shared
+under the MIT licence. Please send only code and values of your own: no code copied from MeitouClient (GPLv3) and no values taken from other
+mods; a preset value comes with how it was derived (README, *How the presets are derived*).

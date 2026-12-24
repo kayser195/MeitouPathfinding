@@ -12,6 +12,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- As the game runs (MeitouClient.runtimeconfig.json): no tiered compilation, so a patched method is compiled once and a later tier never
+         replaces the patched code (2.1.0's hook-execution test showed a transpiled method bypassed once with tiering on). -->
+    <TieredCompilation>false</TieredCompilation>
+    <TieredPGO>false</TieredPGO>
     <MeitouGameDir Condition="'$(MeitouGameDir)' == ''">$(HOME)/.local/share/Meitou/versions/0.33.0</MeitouGameDir>
   </PropertyGroup>
 

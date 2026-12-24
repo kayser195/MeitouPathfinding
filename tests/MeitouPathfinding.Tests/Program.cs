@@ -5,7 +5,7 @@ CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
 var checks = new Checks();
-foreach (var (name, run) in RuleTests.All.Concat(WaterTests.All).Concat(SettingsTests.All).Concat(DataPassTests.All).Concat(WorkshopTests.All).Concat(WalkerTests.All).Concat(WalkerChainTests.All).Concat(ChainTests.All).Concat(EngineTests.All))
+foreach (var (name, run) in RuleTests.All.Concat(WaterTests.All).Concat(SettingsTests.All).Concat(DataPassTests.All).Concat(WorkshopTests.All).Concat(WalkerTests.All).Concat(WalkerChainTests.All).Concat(ChainTests.All).Concat(EngineTests.All).Concat(HazardTests.All))
 {
     checks.Begin(name);
     try

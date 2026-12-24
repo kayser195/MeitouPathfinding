@@ -69,6 +69,29 @@ static class InForce
         return $"{state}: {acted}, {N(faults)} faults{more}";
     }
 
+    /// <summary>
+    /// The "Hostile towns and acid water so far" text (2.1.0): the layer's state and the tuning this host sent the world (null: none yet), then
+    /// the NPC searches it touched, the detours, the fallback reruns, the false Unreachable answers they prevented, and faults.
+    /// </summary>
+    public static string Hazards(HazardTuning? sent, (GuardState State, string? Why) state, HazardCounters c)
+    {
+        string head = state.State switch
+        {
+            GuardState.Refused => "left out on this game version: " + state.Why,
+            GuardState.Faulted => "turned off for the session: " + state.Why,
+            GuardState.Off => "not installed",
+            _ => sent is null ? "waiting for a world" : sent.Value.Describe(),
+        };
+        string share = c.Searches > 0 ? $" ({(100.0 * c.SearchesTouched / c.Searches).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} %)" : "";
+        return $"{head}; {N(c.SearchesTouched)} of {N(c.Searches)} NPC searches touched{share}, {N(c.Detours)} detours, {N(c.FallbackRuns)} fallback reruns, "
+            + $"{N(c.FallbackFound)} false Unreachable prevented, {N(c.Faults)} faults";
+    }
+
+    /// <summary>The notice for a layer the settings want that is not running (refused at start or faulted), or null.</summary>
+    public static string? HazardNotice(HazardTuning wanted, (GuardState State, string? Why) state) =>
+        !wanted.On || state.State is not (GuardState.Refused or GuardState.Faulted) ? null
+            : $"Pathfinding: hostile towns and acid water off ({state.Why}). NPC paths are the game's own.";
+
     static int Count(WalkerTuning t) => (t.BackOff ? 1 : 0) + (t.Recover ? 1 : 0) + (t.LongSteps ? 1 : 0) + (t.FloorBand ? 1 : 0);
 
     static string N(long n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);

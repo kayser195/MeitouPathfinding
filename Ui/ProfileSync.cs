@@ -11,22 +11,32 @@ namespace MeitouPathfinding.Ui;
 sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
 {
     /// <summary>
-    /// Each governed setting and its value in VanillaSafe, Balanced and Aggressive.
+    /// Each governed setting and its value in VanillaSafe, Balanced and Aggressive (2.0.0, the mod's own presets: README "How the presets are
+    /// derived"). Balanced: the body footprint (half hull), acceleration 24, no land race under the Greenlander's water avoidance 6. Aggressive:
+    /// the body footprint x0.9, acceleration 30, none under the Shek's 10. Roads: the faction's own in every profile. 2.1.0: hostile towns x3
+    /// (Aggressive x5) and acid water x3 the water cost, cap 25, margin 1000, player towns not counted; VanillaSafe: both off.
     /// </summary>
     static readonly (string Key, object VanillaSafe, object Balanced, object Aggressive)[] Presets =
     [
         (nameof(PathfindingSettings.TuneBodies), false, true, true),
-        (nameof(PathfindingSettings.WideFootprintScale), 1f, 0.8125f, 0.625f),
+        (nameof(PathfindingSettings.HullFootprintScale), 1f, 1f, 0.9f),
         (nameof(PathfindingSettings.Acceleration), 20f, 24f, 30f),
         (nameof(PathfindingSettings.AvoidHazards), false, true, true),
-        (nameof(PathfindingSettings.HazardAvoidance), 6f, 9f, 30f),
-        (nameof(PathfindingSettings.HazardLiftBelow), 6f, 6f, 30f),
-        (nameof(PathfindingSettings.PlayerRoads), false, false, true),
-        (nameof(PathfindingSettings.RoadPreference), 0.3f, 0.3f, 0.36f),
+        (nameof(PathfindingSettings.WaterAvoidance), 6f, 6f, 10f),
+        (nameof(PathfindingSettings.HazardLiftBelow), 6f, 6f, 10f),
+        (nameof(PathfindingSettings.PlayerRoads), false, false, false),
+        (nameof(PathfindingSettings.RoadPreference), 0.3f, 0.3f, 0.3f),
         (nameof(PathfindingSettings.BackOffUnreachable), false, true, true),
         (nameof(PathfindingSettings.RecoverOffMesh), false, true, true),
         (nameof(PathfindingSettings.LongStepsInPieces), false, true, true),
         (nameof(PathfindingSettings.WallFloorBand), false, true, true),
+        (nameof(PathfindingSettings.AvoidHostileTowns), false, true, true),
+        (nameof(PathfindingSettings.HostileTownFactor), 3f, 3f, 5f),
+        (nameof(PathfindingSettings.AvoidAcidWater), false, true, true),
+        (nameof(PathfindingSettings.AcidWaterFactor), 3f, 3f, 3f),
+        (nameof(PathfindingSettings.HazardCostCap), 25f, 25f, 25f),
+        (nameof(PathfindingSettings.HazardMargin), 1000f, 1000f, 1000f),
+        (nameof(PathfindingSettings.PlayerOutpostsHostile), false, false, false),
     ];
 
     /// <summary>
