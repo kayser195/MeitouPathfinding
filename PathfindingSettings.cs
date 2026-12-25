@@ -360,8 +360,8 @@ public sealed class PathfindingSettings
     /// Whether each guard runs, and its faults; read-only.
     /// </summary>
     [Setting("Guards", Hint = "Whether each guard is active, and faults caught in their code (3 turn them off for the session). A guard is "
-        + "left out at start when this MeitouClient version's path search differs from the one it was proven on (read-only).", SubGroup = SoFar,
-        MaxLength = 300)]
+        + "left out at start when this MeitouClient version has not been checked (its path search differs from the checked versions'; "
+        + "read-only).", SubGroup = SoFar, MaxLength = 300)]
     public string EngineState
     {
         get => Shown.Engine;

@@ -83,6 +83,9 @@ public static class EngineGuards
     /// <summary>The region guard's state and why it is not active.</summary>
     public static (GuardState State, string? Why) Guard => (s_guardState, s_guardWhy);
 
+    /// <summary>Whether the guards were refused at start because no known set matches this MeitouClient version (2.1.1: the notice's case).</summary>
+    public static bool UnknownVersion { get; private set; }
+
     /// <summary>The memo's state and why it is not active.</summary>
     public static (GuardState State, string? Why) Remember => (s_memoState, s_memoWhy);
 
@@ -140,6 +143,7 @@ public static class EngineGuards
         Checks = checks;
         if (set is null)
         {
+            UnknownVersion = true;
             Refuse($"{problem0} (this MeitouClient version's search differs from the ones the guards were proven on)");
             return;
         }
@@ -189,6 +193,7 @@ public static class EngineGuards
     {
         s_installed = false;
         Set = null;
+        UnknownVersion = false;
         s_guardOn = s_memoOn = false;
         (s_guardState, s_guardWhy, s_memoState, s_memoWhy) = (GuardState.Off, null, GuardState.Off, null);
         s_faults = 0;

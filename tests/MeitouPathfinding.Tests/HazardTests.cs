@@ -88,7 +88,7 @@ static class HazardTests
         "0.38.1" or "0.40.0" => "0.38.1, 0.40.0",
         "0.41.0" or "0.42.0" => "0.41.0, 0.42.0",
         "0.45.0" => "0.45.0",
-        "0.46.1" or "0.46.2" => "0.46.1, 0.46.2",
+        "0.46.1" or "0.46.2" or "0.47.1" => "0.46.1, 0.46.2, 0.47.1",
         _ => null,
     };
 
@@ -99,17 +99,18 @@ static class HazardTests
         var current = HazardTargets.Resolve().Set;
         c.That(current is not null, "this version has a set", HazardTargets.Resolve().Problem);
         if (current is null) return;
-        // Every target one byte off in turn: no set matches.
+        // Every target with another fingerprint in turn: no set matches.
         int refused = 0;
         var all = current.All.ToList();
         foreach (var target in all)
         {
             var changed = Mutate(current, target);
             var (set, _, problem) = HazardTargets.Resolve([.. HazardTargets.Sets.Select(x => x == current ? changed : x)]);
-            if (set is null && problem?.Contains("IL size") == true && !Targets.Check(changed.All.First(t => t.Name == target.Name && t.Parameters.SequenceEqual(target.Parameters) && t.Type == target.Type)).Ok) refused++;
-            else c.Fail($"{target} one byte off: still {set?.Versions} ({problem})");
+            // The problem names the closest set's first difference: on a tie with another set that is not always this target.
+            if (set is null && problem?.Contains("fingerprint") == true) refused++;
+            else c.Fail($"{target} with another fingerprint: still {set?.Versions} ({problem})");
         }
-        c.That(refused == all.Count, $"all {all.Count} targets of {current.Versions}: one byte off refuses the version", refused.ToString());
+        c.That(refused == all.Count, $"all {all.Count} targets of {current.Versions}: another fingerprint refuses the version", refused.ToString());
 
         // The install itself on an unknown version: nothing patched, the state and the notice.
         if (HazardLayer.Set is null)
@@ -123,23 +124,20 @@ static class HazardTests
             var expand = Targets.Method(Targets.Check(current.Expand));
             c.That(Harmony.GetPatchInfo(expand)?.Transpilers.Any(p => p.owner == "tests.hazard.refused") != true, "nothing patched");
             string? notice = InForce.HazardNotice(new HazardTuning(true, 3, true, 3, 25, 1000, false), HazardLayer.State);
-            c.That(notice?.Contains("hostile towns and acid water off") == true && notice.Contains("IL size"), "the notice", notice);
+            c.That(GateTests.NamesBothVersions(notice, "hostile towns and acid water off") && !notice!.Contains("fingerprint")
+                && HazardLayer.UnknownVersion, "the notice: both versions, not checked, an update needed", notice);
+            c.That(log.Single(l => l.Contains("hazard layer left out")).Contains("fingerprint"), "the detail in the log", string.Join(" / ", log));
             c.That(InForce.HazardNotice(HazardTuning.Vanilla, HazardLayer.State) is null, "no notice when the settings want the layer off");
             var shown = InForce.Hazards(null, HazardLayer.State, HazardLayer.Counters);
-            c.That(shown.StartsWith("left out on this game version"), "the row says so", shown);
+            c.That(shown.StartsWith("off: this MeitouClient version is not checked; ") && shown.Length <= 300 && shown.EndsWith(" faults"),
+                "the row says so, whole within 300", shown);
             HazardLayer.ResetInstallForTests();
         }
     }
 
-    static HazardTargetSet Mutate(HazardTargetSet set, TargetSpec target)
-    {
-        TargetSpec M(TargetSpec t) => t == target ? t with { IlSize = t.IlSize + 1 } : t;
-        return set with
-        {
-            Expand = M(set.Expand), Relax = M(set.Relax), TryCross = M(set.TryCross), FindCorridor = M(set.FindCorridor), Search = M(set.Search),
-            Answer = M(set.Answer), LongRoute = M(set.LongRoute), Exact = M(set.Exact), Roads = [.. set.Roads.Select(M)], Anchors = [.. set.Anchors.Select(M)],
-        };
-    }
+    /// <summary>The set with <paramref name="target"/>'s fingerprint changed (as on a version whose method differs).</summary>
+    static HazardTargetSet Mutate(HazardTargetSet set, TargetSpec target) =>
+        set with { Prints = new Dictionary<string, string>(set.Prints) { [target.ToString()] = "0000000000000000" } };
 
     static void Installs(Checks c)
     {
@@ -148,7 +146,7 @@ static class HazardTests
         foreach (var check in HazardLayer.Checks) c.That(check.Ok, $"{check.Spec} as expected", check.Problem);
         c.That(HazardLayer.Set?.Versions == (Expected(Game) ?? HazardLayer.Set?.Versions), $"the set for this game ({Game})", HazardLayer.Set?.Versions);
         foreach (var other in HazardTargets.Sets.Where(x => x != HazardLayer.Set))
-            c.That(other.All.Select(Targets.Check).Any(x => !x.Ok), $"the set for {other.Versions} does not match this game");
+            c.That(HazardTargets.Checks(other).Any(x => !x.Ok), $"the set for {other.Versions} does not match this game");
         // The searching Exact is the larger overload (the 24-byte wrapper from 0.38.1 is inlined, never patched).
         var exacts = typeof(NavmeshWalkability).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(m => m.Name == "Exact").ToList();

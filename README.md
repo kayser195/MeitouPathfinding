@@ -14,8 +14,9 @@ already fixes, it gives:
   land race under 10 to 10, the Shek's own). Water-loving races (any negative value: crabs, fishmen, raptors, turtles, leviathans) keep theirs.
 - **Road preference** (live): every profile keeps the faction's own; a separate switch and slider set the player's.
 - Profiles (VanillaSafe, Balanced, Aggressive) with **Ctrl+Shift+N**, an "In force" view, and a warning when a data mod that sets the same race values is on.
-- **Engine guards** (1.2.0; on MeitouClient 0.38.1 too since 1.2.1, on 0.40.0 since 1.2.2, and on 0.41.0, 0.42.0, 0.45.0, 0.46.1 and 0.46.2
-  since 1.3.4; next start, on by default, every profile; any other version runs with them off): path searches that cannot succeed are skipped and costly searches asked
+- **Engine guards** (1.2.0; on MeitouClient 0.38.1 too since 1.2.1, on 0.40.0 since 1.2.2, on 0.41.0, 0.42.0, 0.45.0, 0.46.1 and 0.46.2
+  since 1.3.4, and on 0.47.1 since 2.1.1, which recognises the game's search by its code rather than its size; next start, on by default,
+  every profile; a version whose search is not one the mod has checked runs with them off, with a notice): path searches that cannot succeed are skipped and costly searches asked
   again unchanged are remembered. **Every answer stays exactly the game's own** (bit for bit); only the wasted work goes. See *Engine guards*.
 - **Walker fixes** (1.3.0; live, each its own switch, on in Balanced and Aggressive, off in VanillaSafe; **NPCs only, never player
   characters**): NPCs back off after repeated "no path" answers, NPCs stuck off the navmesh are put back on their path, far characters' long steps
@@ -67,9 +68,10 @@ releases are CC BY-SA 4.0 as published. 2.0.0 contains none of those values.
 ## Requirements
 
 - Kenshi with MeitouClient 0.33.0 or later (code-mod API 9). Tested with 0.33.0, 0.34.0, 0.35.0, 0.37.0, 0.38.1, 0.40.0, 0.41.0, 0.42.0,
-  0.45.0, 0.46.1 and 0.46.2 (tests and the game's mod check, alone and with MeitouPathTelemetry). The engine guards are on only on the versions
-  listed under *Engine guards > Safety*; on any other version (0.43.x, 0.44.x, 0.46.0, anything newer) the mod runs with the guards off, with
-  a notice, and everything else works as usual.
+  0.45.0, 0.46.1, 0.46.2 and 0.47.1 (tests and the game's mod check, alone and with MeitouPathTelemetry). The engine guards and the hazard
+  layer are on when the running MeitouClient's search is one the mod has checked (*Engine guards > Safety*, the version gate); on any other
+  (0.43.x, 0.44.x and 0.46.0 were never installed here; a newer release that changes the search) the mod runs with them off, with a notice,
+  and everything else works as usual.
 - To build: the .NET 11 SDK; the `Meitou.References` 0.33.0 package is restored by the build.
 
 ## Install
@@ -79,8 +81,9 @@ Copy `bin/Release/MeitouPathfinding/` (`MeitouPathfinding.dll`, `MeitouPathfindi
 footprint, acceleration or water values (the mod warns if it finds a known one). Build: `~/.dotnet/dotnet build -c Release` (Meitou.References 0.33.0).
 
 The `.info`, `.img` and `.mod` are the Workshop item's own (item 3857516752; the `.mod` carries the author, the Workshop description and the
-header version, 13 since 2.1.0): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
-if the `.info` has no Workshop id.
+header version, 14 since 2.1.1): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
+if the `.info` has no Workshop id, or if any text in the `.mod` header is over 8,000 bytes: FCS cannot read a header text over 8,192 bytes and
+crashes while it opens (2.1.1's first `.mod`, with an 8,254-byte description, did). The description is 7,631 bytes (the Workshop item's, as last saved in FCS).
 
 ## Multiplayer
 
@@ -162,9 +165,28 @@ puts back the flags its real run left. A thread that has no scratch yet runs its
 at the 12 telemetry hotspots, the 17.53 town for 900 ticks with the world hash every 30 ticks, 1 vs 4 path threads; every answer hashed point by
 point; see `../PathfindingLab/results/engine.txt`) and in the tests on made-up meshes.
 
-**Safety.** At start each patched method and each method the proof reads is checked on the running MeitouClient: its name, parameter types
-and IL size, and that a patched one is too large to be inlined (tiered compilation is off). There is one set of targets per line of
-MeitouClient versions, and the guards use the first set whose every target matches:
+**Safety: the version gate (2.1.1).** At start each patched method and each method the proof reads is checked on the running MeitouClient:
+its name and parameter types, its **fingerprint**, and that a patched one is too large to be inlined (tiered compilation is off). Until 2.1.0
+the check was the method's exact IL size; since 2.1.1 it is the fingerprint, and the IL size is only written to the log.
+- **The fingerprint** of a method is a hash of its whole instruction list as text: every opcode, every constant, every branch as the index of
+  the instruction it goes to, and every method, field, type and string it uses by name (its declaring type and parameter types, never a
+  metadata token or an assembly version). The numbers the C# compiler gives its closures and lambdas (`<>c__DisplayClass12_0`, `<Run>b__3`)
+  are left out, since they change when unrelated code in the same file moves. So a rebuild that leaves a method alone gives the same
+  fingerprint, and a change to what it does (a constant, a condition, a call, a field, a branch, an instruction more or less) gives another.
+  On the report's mutation test (`../PathfindingLab/results/durable-gates-design-report.md`; a unit test since 2.1.1) the fingerprint
+  rejected 695 of 696 deliberate changes of the 0.46.x targets; the one let through changes no byte (a float constant that is infinity,
+  "doubled plus one", is infinity again). IL size rejected 140.
+- **The reader list.** The proof holds only if every method that reads the search's scratch (its reached polygons, its flags, the
+  unreachable memory's entries) is one the proof looked at. At start the mod scans every method of MeitouClient's simulation assembly for the
+  members that hold or hand out that scratch (`NavQuery`'s `LastSearchReached`, `LastSearchReachedRanges`, `LastSearchExhaustive`,
+  `AddReachedByFailed`, `AddZonesOfLastSearch`, its search entry points and scratch field; `NavmeshWalkability`'s unreachable memory;
+  `CorridorSearch.Exhaustive` and `HitLimit`) and lists who uses them. Each set carries the list it was proven with: a new reader (or one
+  gone) makes the set not match, even when every target's fingerprint is unchanged.
+- **Cost.** Measured once per start, on the main thread before the first world: about 15 to 25 ms for the 40 to 51 fingerprints and about
+  110 to 130 ms for the reader list (about 48,000 methods scanned on 0.47.1); the log has the line `version gate: ...`.
+
+There is one set of targets per line of MeitouClient versions, and the guards use the first set whose every target and whose reader list
+match:
 - **0.33.0 to 0.37.0** (17 targets: 5 patched, 12 anchors; the same IL on 0.33.0, 0.34.0, 0.35.0 and 0.37.0);
 - **0.38.1** (22 targets: 5 patched, 17 anchors). 0.38.1 moved a request's work out of `NavmeshWalkability.FindPath(from, to, agent)` (now an
   11-byte forwarder) into an internal overload that can follow roads in legs, `ContinueRoad` (the next legs of a road route) and
@@ -188,17 +210,28 @@ MeitouClient versions, and the guards use the first set whose every target match
   (`LastSearchReachedRanges`, called by `UnreachableOrSnap` for the unreachable memory); the guards patch it too and the memo keeps the
   ranges, so after a skipped or remembered search the unreachable memory gets exactly the entries it gets after a real one. `Expand` is
   shorter (its edges come from `ZoneNavMesh.EdgesOf`, now an anchor with its edge walk).
-- **0.46.1, 0.46.2** (1.3.4; 30 targets: 6 patched, 24 anchors). As 0.45.0, and the road legs read `LastSearchExhaustive` after a
+- **0.46.1, 0.46.2, 0.47.1** (1.3.4; 30 targets: 6 patched, 24 anchors; 0.47.1 since 2.1.1, whose fingerprints and reader list are those
+  of 0.46.2, with identity runs of 2.1.1 against 2.1.0 on it in `../PathfindingLab/results/stage-211-report.md`). As 0.45.0, and the road legs read `LastSearchExhaustive` after a
   nearest-point search, so the memo keeps and puts back the search's flags. `LongRoute`, `TryPartialRoadStep` and `get_LastSearchExhaustive`
   are anchors: if a later build changes how they read the scratch, the guards turn off.
 
 Each set was proven on exactly those versions (tests, the game's mod check; the lab's identity runs for 0.41.0 to 0.46.2 in
-`../PathfindingLab/results/stage3-134-report.md`). MeitouClient 0.43.x, 0.44.x and 0.46.0 are not installed here and were not tested: if
-their targets match a set they would take it, but the sets are named after the versions above and any target that differs by a byte turns the
-guards off.
+`../PathfindingLab/results/stage3-134-report.md`, for 0.47.1 in `stage-211-report.md`). Every set's fingerprints and reader list are the same
+on every version it names (the table, `Engine/KnownPrints.cs`, is made by the mod's own code from the installed versions). MeitouClient
+0.43.x, 0.44.x and 0.46.0 are not installed here and were not tested: if their code matches a set they take it.
 
-If no set matches or a patch fails, both guards stay off, the log says why once (naming the closest set and the first target that differs) and
-a notice shows in game; the game's own search runs. The
+**On a version whose search the mod has not checked**, both guards stay off and the game's own search runs; nothing is broken. The notice
+says so in two sentences, with both versions: *"Pathfinding 2.1.1: engine guards off, because MeitouClient 0.48.0 has not been checked with
+this version of the mod. The game's own path search runs and nothing is broken; an updated MeitouPathfinding is needed to turn them on."*
+The *Guards* row reads *"skip hopeless searches off: this MeitouClient version is not checked; ..."*. The details (the closest set, how many
+of its checks differ, the first target or the reader list that differs, with fingerprints and IL sizes) are in the log only, once.
+
+**The honest limit.** The gate keeps the guards on through MeitouClient releases that leave the search's code as it was, which before 2.1.1
+needed a new mod version even when nothing had changed (0.47.1 was one). It cannot judge a change: a release that really changes the search
+code (a target or a reader of the scratch) turns the guards off until an updated MeitouPathfinding has been checked against it, as before.
+Four of the eleven version steps so far changed the targets.
+
+If a patch fails, both guards stay off too, the log says why and the notice says they were left out at start. The
 guards' code never throws into the game: a fault is counted, and after 3 both turn off for the session (with a notice). They work beside
 MeitouPathTelemetry's probes (tested together: mod check, tests).
 
@@ -220,7 +253,10 @@ guards change nothing in pays a table lookup: no measurable cost (300 reachable 
 `../PathfindingLab/results/stage2-041-report.md`, the 1.3.0 proofs in `../PathfindingLab/results/stage3-130-report.md`). Each is its own
 setting in *Walker fixes (live, NPCs only)*, acts at once, is on in Balanced and Aggressive and off in VanillaSafe, and **never acts for a
 player character** (it checks `IsPlayer` first). They are Harmony patches on MeitouClient's movement code and the AI's walk request; if a
-MeitouClient update changes one of their targets, that fix stays off and the log says which. Their state (a back-off, the last recovery) lives
+MeitouClient update removes or renames one of their targets, that fix stays off and the log says which. They are not turned off when a
+target's code changed (they are behaviour changes, not proofs): since 2.1.1 the start's log line says whether the 15 methods they look up have
+the fingerprints of a checked MeitouClient version ("as on the checked MeitouClient 0.46.1, 0.46.2, 0.47.1") or which differ, and what was
+installed. Their state (a back-off, the last recovery) lives
 per character, enters the world hash while a fix is on and is not saved: after a load every walker starts fresh.
 
 **MeitouClient's own, since 0.45.0.** The game itself now has two fixes like two of these: `MovementSystem.Place` tests a long step that does
@@ -332,8 +368,10 @@ less, and goes through when it does not (the only bridge, the only pass).
   keeps (that memory is shared by every walker; without this a slow costed search turned a reachable goal Unreachable for everyone, measured
   at Stobe's Gamble in the lab).
 - **Safety.** Harmony patches on MeitouClient's search (`NavQuery.Expand`, `Relax`, `TryCross`, `FindCorridor`, `Search`;
-  `PathService.Answer`; `NavmeshWalkability.LongRoute`, the road walks and the searching `Exact`), checked by exact IL size on the versions
-  0.33.0-0.37.0, 0.38.1 and 0.40.0, 0.41.0 and 0.42.0, 0.45.0, 0.46.1 and 0.46.2. Any other version: the layer stays off, with a notice. Three
+  `PathService.Answer`; `NavmeshWalkability.LongRoute`, the road walks and the searching `Exact`), checked by the version gate (fingerprints
+  and the reader list, as the guards' since 2.1.1) on the versions 0.33.0-0.37.0, 0.38.1 and 0.40.0, 0.41.0 and 0.42.0, 0.45.0, 0.46.1,
+  0.46.2 and 0.47.1. On a version whose search is not checked the layer stays off, NPC paths are the game's own, and a notice names both
+  versions; the row reads "off: this MeitouClient version is not checked". Three
   faults in its code turn it off for the session. The engine guards' memo keeps searches under different hazard states apart.
 - **Cost.** A snapshot of who is hostile to which site, made in the world's serial phase when relations, owners or characters change and every
   10 seconds (about 0.3 ms); per-zone polygon tables on demand (about 0.02 ms per 1,000 polygons, 6 bytes a polygon).
@@ -448,6 +486,8 @@ rebuilds the navmesh cache once, as any footprint change does. Earlier files are
 Balanced and Aggressive get theirs. Custom keeps every value it has and gets the new settings at Balanced's (on, x3, cap 25, margin 1,000,
 player towns off). No notice is shown.
 
+**2.1.1** adds no setting and changes no default: the layout stays 5, and 2.1.0's files load unchanged (no migration).
+
 ## Compatibility check
 
 If a known data mod that sets fixed race footprint, acceleration or water values is in the load order (checked by file name), the mod logs a
@@ -464,8 +504,8 @@ values, water-loving races, flat mode, acceleration, the placeholder fix (patter
 water threshold, the route command, the data pass on made-up game data through the game's own loader and data context, the 2.0.0 presets, the
 2.0.0 carry-over of every earlier layout (1.0.0, 1.1.0 to 1.2.2, 1.3.x) and profile (through the data pass's reader and the game's own
 settings group, saved and read back), Custom and hand-edited files kept, the one-time notice, the page's hidden settings, the profile cycle,
-and the Workshop files, licence and versions. The hazard layer (`HazardTests`, 2.1.0): its install on the version's IL set and the
-refusal when any target is one byte off; the lab's synthetic checks (detour round a hostile town, the only way through, exempt start and
+and the Workshop files, licence and versions. The hazard layer (`HazardTests`, 2.1.0): its install on the version's set and the
+refusal when any target has another fingerprint; the lab's synthetic checks (detour round a hostile town, the only way through, exempt start and
 goal, acid water for immune and non-immune walkers, fishmen, the cap, the pre-test); the hostile rule; player characters, followers, a player
 faction and animals left alone through PathService's own answer; the memo key with two factions; the limit-cut detection against the game's
 own count (and the HitLimit flag from 0.41.0); the fallback against a made-up false Unreachable; faults; the command; the layout 5 migration;
@@ -488,6 +528,10 @@ with the band off, for a player and outside a move; 3 apart they hold it; the cu
 game end to end: `../PathfindingLab/e2e/` (MeitouClient headless in a sandbox; `starts.sh`). Their behaviour is proven in the lab
 (`Lab.dll walkers spots|sweep|compare|spider`, see `../PathfindingLab/results/stage3-130-report.md`; 1.3.2's follower and beside cases: `../PathfindingLab/Lab132`, `Lab.dll walkers132 follow|formation|compare|beside`, `stage3-132-report.md`; 1.3.3's seam rule: `../PathfindingLab/LabSeam`, `stage3-133-report.md`).
 
+The version gate (`GateTests`, 2.1.1): the report's 696 mutations of the 0.46.x targets (on other versions their own targets'), every one that
+changes a byte rejected; a changed fingerprint and a changed reader list each turn the guards and the hazard layer off; the notice names both
+versions and the *Guards* row keeps both guards and the faults within its 300 characters; the walker fixes' look-ups recognised.
+
 The identity proof on real navmesh is the lab's: `dotnet ../PathfindingLab/Lab/bin/Release/net11.0/Lab.dll engine --save <a copy of a save>
 --out <folder>` (see `../PathfindingLab/README.md`); for 0.41.0 and later also `Lab.dll identity134` (`../PathfindingLab/Lab134`: answers, every
 scratch read and the unreachable memory, guards on against off; `stage3-134-report.md`).
@@ -495,6 +539,16 @@ scratch read and the unreachable memory, guards on against off; `stage3-134-repo
 Not tested (needs a live world): how much the walker fixes help in a played session (watch MeitouPathTelemetry's give-ups, no-paths and stuck
 walkers, and the rows), the guards' savings in a real session (compare MeitouPathTelemetry's limit hits), how characters actually walk, the networked command over a real `--server --listen` session, the notices on
 screen, and the navmesh cache rebuild time.
+
+## Changes
+
+- **2.1.1:** the version gate recognises a MeitouClient release by each checked method's fingerprint instead of its exact IL size, so
+  MeitouClient 0.47.1 (whose search is 0.46.2's) keeps the guards and the hazard layer on; the start's log says whether the walker fixes'
+  look-ups were found; the build and the tests refuse a `.mod` header text over 8,000 bytes (FCS cannot read one over 8,192). `.mod` header
+  version 14. No setting key or default changed.
+- **2.1.0:** hostile towns and acid water (a hazard layer on NPC path searches; NPCs only); includes 1.3.4 (engine guards for MeitouClient
+  0.41.0 to 0.46.2) and 2.0.0 (MIT licence, the mod's own presets).
+- Earlier releases: see *How the presets are derived*, History.
 
 ## Licence
 

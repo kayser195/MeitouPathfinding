@@ -77,7 +77,8 @@ static class InForce
     {
         string head = state.State switch
         {
-            GuardState.Refused => "left out on this game version: " + state.Why,
+            GuardState.Refused when HazardLayer.UnknownVersion => "off: this MeitouClient version is not checked",
+            GuardState.Refused => "off: left out at start (see the log)",
             GuardState.Faulted => "turned off for the session: " + state.Why,
             GuardState.Off => "not installed",
             _ => sent is null ? "waiting for a world" : sent.Value.Describe(),
@@ -90,6 +91,9 @@ static class InForce
     /// <summary>The notice for a layer the settings want that is not running (refused at start or faulted), or null.</summary>
     public static string? HazardNotice(HazardTuning wanted, (GuardState State, string? Why) state) =>
         !wanted.On || state.State is not (GuardState.Refused or GuardState.Faulted) ? null
+            : state.State == GuardState.Refused && HazardLayer.UnknownVersion
+                ? Versions.Unchecked("hostile towns and acid water off", "NPC paths are the game's own and nothing is broken", "it")
+            : state.State == GuardState.Refused ? $"{Versions.Mod}: hostile towns and acid water off: left out at start, see the log. NPC paths are the game's own."
             : $"Pathfinding: hostile towns and acid water off ({state.Why}). NPC paths are the game's own.";
 
     static int Count(WalkerTuning t) => (t.BackOff ? 1 : 0) + (t.Recover ? 1 : 0) + (t.LongSteps ? 1 : 0) + (t.FloorBand ? 1 : 0);

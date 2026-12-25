@@ -7,7 +7,9 @@ namespace MeitouPathfinding.Engine;
 
 /// <summary>
 /// One method the guards depend on: patched (the guards run inside it) or an anchor (not patched, but the proof that an answer stays the same
-/// reads its code: a change to it could break that proof, so a different IL size turns the guards off).
+/// reads its code: a change to it could break that proof, so a different fingerprint turns the guards off). <see cref="IlSize"/> is the size
+/// on the versions the set was read on: since 2.1.1 the gate compares the set's canonical fingerprint (<see cref="Gate"/>), not the size; the
+/// size is kept for the log and the record.
 /// </summary>
 public sealed record TargetSpec(string Type, string Name, string[] Parameters, int IlSize, bool Patched)
 {
@@ -18,7 +20,7 @@ public sealed record TargetSpec(string Type, string Name, string[] Parameters, i
 /// <summary>
 /// The outcome of checking one <see cref="TargetSpec"/> on the running MeitouClient.
 /// </summary>
-public sealed record TargetCheck(TargetSpec Spec, MethodBase? Method, int ActualIl, string? Problem)
+public sealed record TargetCheck(TargetSpec Spec, MethodBase? Method, int ActualIl, string? Problem, string? Fingerprint = null)
 {
     /// <summary>Whether the method was found as expected.</summary>
     public bool Ok => Problem is null;
@@ -45,6 +47,12 @@ public sealed record TargetCheck(TargetSpec Spec, MethodBase? Method, int Actual
 public sealed record TargetSet(string Versions, TargetSpec FindCorridor, TargetSpec Search, TargetSpec FindPath, TargetSpec NextStart,
     TargetSpec LastSearchReached, TargetSpec[] All, TargetSpec? ReachedRanges = null, bool HitLimit = false)
 {
+    /// <summary>Each target's canonical fingerprint on the versions of this set, by <see cref="TargetSpec.ToString"/> (2.1.1).</summary>
+    public IReadOnlyDictionary<string, string> Prints { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The game's reader list on the versions of this set (<see cref="Gate.Readers"/>, 2.1.1).</summary>
+    public IReadOnlyList<string> Readers { get; init; } = [];
+
     /// <summary>The patched targets in their roles.</summary>
     public IEnumerable<TargetSpec> Patched => ReachedRanges is null
         ? [FindCorridor, Search, FindPath, NextStart, LastSearchReached]
@@ -56,10 +64,10 @@ public sealed record TargetSet(string Versions, TargetSpec FindCorridor, TargetS
 
 /// <summary>
 /// The guards' targets on MeitouClient's navmesh search and their check at start, one <see cref="TargetSet"/> per line of versions: each target
-/// must exist with the expected parameter types and IL size (the size is the anchor: the same on every version of its set, where the code was
-/// read), and a patched one must be too large for the JIT to inline (over 100 bytes of IL, not marked AggressiveInlining: tiered compilation is
-/// off, so a caller compiled once with the original inlined would never run the patch). Also the private members the guards read: the search's
-/// per-thread scratch and the limits.
+/// must exist with the expected parameter types and the set's canonical fingerprint (2.1.1; up to 2.1.0 the IL size), a patched one must be too
+/// large for the JIT to inline (over 100 bytes of IL, not marked AggressiveInlining: tiered compilation is off, so a caller compiled once with
+/// the original inlined would never run the patch), and the game's reader list must be the set's (a new method reading the search scratch
+/// turns the guards off). Also the private members the guards read: the search's per-thread scratch and the limits.
 /// </summary>
 public static class Targets
 {
@@ -112,7 +120,11 @@ public static class Targets
         FindCorridor, Search, FindPath, NextStart, LastSearchReached, .. Core,
         new(Walk, "FindPath", ["Vector3", "Vector3", "NavAgent"], 536, false),
         new(Walk, "Exact", ["NavWorld", "Vector3", "Vector3", "NavAgent"], 216, false),
-    ]);
+    ])
+    {
+        Prints = KnownPrints.GuardsBefore038,
+        Readers = KnownPrints.ReadersBefore038,
+    };
 
     /// <summary>
     /// MeitouClient 0.38.1 and 0.40.0: the request's ladder moved into an internal FindPath overload (with road legs), ContinueRoad (the next legs
@@ -133,7 +145,11 @@ public static class Targets
         new(Walk, "ContinueRoad", ["Vector3", "Vector3", "RoadWaypoint[]", "Int32", "RoadExitProof", "NavAgent"], 550, false),
         new(Walk, "WalkRoadWaypoints", ["NavWorld&", "Vector3", "Vector3", "RoadWaypoint[]", "Int32", "NavAgent", "Boolean", "Boolean", "Int32",
             "RoadExitProof"], 1303, false),
-    ]);
+    ])
+    {
+        Prints = KnownPrints.Guards038,
+        Readers = KnownPrints.Readers038,
+    };
 
     /// <summary>The A* entry from 0.41.0: it also sets the scratch's HitLimit flag (a failed search stopped at the iteration limit).</summary>
     public static readonly TargetSpec FindCorridor041 = FindCorridor with { IlSize = 402 };
@@ -193,7 +209,11 @@ public static class Targets
         new(Query, "Expand", ["CorridorSearch&", "Node", "ZoneNavMesh", "Int32"], 253, false),
         new(Walk, "Remembered", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Nullable`1", "Int32"], 212, false),
         .. Later, LongRoute(582), PartialRoadStep(353),
-    ], HitLimit: true);
+    ], HitLimit: true)
+    {
+        Prints = KnownPrints.Guards041,
+        Readers = KnownPrints.Readers038,
+    };
 
     /// <summary>The anchors from 0.45.0: the search walks a polygon's edges through ZoneNavMesh.EdgesOf (the neighbours, then the zone's own
     /// links, as before), and the game's unreachable memory keeps key ranges (Remembered tests them with NavKeyRange.Contains).</summary>
@@ -212,15 +232,23 @@ public static class Targets
     /// game's unreachable memory): patched like LastSearchReached, and the memo keeps the ranges with a nearest-point search.
     /// </summary>
     public static readonly TargetSet From045 = new("0.45.0", FindCorridor041, Search, TryFindCorridor041, NextStart, LastSearchReached045,
-        [.. From045Core, LongRoute(582), PartialRoadStep(353)], ReachedRanges045, HitLimit: true);
+        [.. From045Core, LongRoute(582), PartialRoadStep(353)], ReachedRanges045, HitLimit: true)
+    {
+        Prints = KnownPrints.Guards045,
+        Readers = KnownPrints.Readers045,
+    };
 
     /// <summary>
-    /// MeitouClient 0.46.1 and 0.46.2 (the same IL in every target): as 0.45.0, and LongRoute and TryPartialRoadStep read the scratch's
+    /// MeitouClient 0.46.1, 0.46.2 and 0.47.1 (the same canonical IL in every target): as 0.45.0, and LongRoute and TryPartialRoadStep read the scratch's
     /// Exhaustive flag (NavQuery.get_LastSearchExhaustive, an anchor: too small to patch) right after a nearest-point search that found a path, so
     /// a remembered one gives the flags back as the search left them.
     /// </summary>
-    public static readonly TargetSet From046 = new("0.46.1, 0.46.2", FindCorridor041, Search, TryFindCorridor041, NextStart, LastSearchReached045,
-        [.. From045Core, LongRoute(453), PartialRoadStep(417), new(Query, "get_LastSearchExhaustive", [], 18, false)], ReachedRanges045, HitLimit: true);
+    public static readonly TargetSet From046 = new("0.46.1, 0.46.2, 0.47.1", FindCorridor041, Search, TryFindCorridor041, NextStart, LastSearchReached045,
+        [.. From045Core, LongRoute(453), PartialRoadStep(417), new(Query, "get_LastSearchExhaustive", [], 18, false)], ReachedRanges045, HitLimit: true)
+    {
+        Prints = KnownPrints.Guards046,
+        Readers = KnownPrints.Readers046,
+    };
 
     /// <summary>Every set, newest first.</summary>
     public static readonly TargetSet[] Sets = [From046, From045, From041, From038, Before038];
@@ -237,20 +265,37 @@ public static class Targets
         sets ??= Sets;
         List<TargetCheck>? best = null;
         TargetSet? bestSet = null;
+        string? bestReaders = null;
         foreach (var set in sets)
         {
-            var checks = set.All.Select(Check).ToList();
-            if (checks.All(c => c.Ok)) return (set, checks, null);
-            if (best is null || checks.Count(c => !c.Ok) < best.Count(c => !c.Ok)) (best, bestSet) = (checks, set);
+            var checks = Checks(set);
+            string? readers = Gate.ReadersDiffer(set.Readers);
+            if (checks.All(c => c.Ok) && readers is null) return (set, checks, null);
+            if (best is null || Bad(checks, readers) < Bad(best, bestReaders)) (best, bestSet, bestReaders) = (checks, set, readers);
         }
         if (best is null) return (null, [], "no target set");
-        var bad = best.First(c => !c.Ok);
-        return (null, best, $"{bad.Spec} {bad.Problem} (closest: the set for {bestSet!.Versions}; {best.Count(c => !c.Ok)} of {best.Count} targets "
+        return (null, best, $"{First(best, bestReaders)} (closest: the set for {bestSet!.Versions}; {Bad(best, bestReaders)} of {best.Count + 1} checks "
             + $"differ; sets known: {string.Join(", ", sets.Select(x => x.Versions))})");
     }
 
-    /// <summary>Checks <paramref name="spec"/> against the loaded game assembly.</summary>
-    public static TargetCheck Check(TargetSpec spec)
+    /// <summary>The checks of every target of <paramref name="set"/> against its fingerprints.</summary>
+    public static List<TargetCheck> Checks(TargetSet set) => [.. set.All.Select(s => Check(s, set.Prints.GetValueOrDefault(s.ToString()) ?? "none"))];
+
+    /// <summary>How many checks failed: the targets' and the reader list's.</summary>
+    internal static int Bad(IReadOnlyList<TargetCheck> checks, string? readers) => checks.Count(c => !c.Ok) + (readers is null ? 0 : 1);
+
+    /// <summary>The first failed check, as the log line names it.</summary>
+    internal static string First(IReadOnlyList<TargetCheck> checks, string? readers) =>
+        checks.FirstOrDefault(c => !c.Ok) is { } bad ? $"{bad.Spec} {bad.Problem}" : readers ?? "?";
+
+    /// <summary>
+    /// Checks <paramref name="spec"/> against the loaded game assembly: found once with these parameters, too large to be inlined if patched, and,
+    /// with <paramref name="print"/>, with that canonical fingerprint (null: not compared, for callers that only need the method).
+    /// </summary>
+    public static TargetCheck Check(TargetSpec spec) => Check(spec, null);
+
+    /// <inheritdoc cref="Check(TargetSpec)"/>
+    public static TargetCheck Check(TargetSpec spec, string? print)
     {
         var type = typeof(NavQuery).Assembly.GetType(spec.Type);
         if (type is null) return new(spec, null, 0, "type not found");
@@ -262,11 +307,13 @@ public static class Targets
 
         var m = methods[0];
         int il = m.GetMethodBody()?.GetILAsByteArray()?.Length ?? 0;
-        if (il != spec.IlSize) return new(spec, m, il, $"IL size {il}, expected {spec.IlSize}");
+        string actual = Gate.Fingerprint(m);
+        if (print is not null && actual != print)
+            return new(spec, m, il, $"fingerprint {actual}, expected {print} (IL size {il}; {spec.IlSize} on the checked versions)", actual);
         if (spec.Patched && (il <= MaxInlineIl || m.MethodImplementationFlags.HasFlag(MethodImplAttributes.AggressiveInlining)))
-            return new(spec, m, il, "could be inlined into its callers");
+            return new(spec, m, il, "could be inlined into its callers", actual);
 
-        return new(spec, m, il, null);
+        return new(spec, m, il, null, actual);
     }
 
     /// <summary>The method of a check that passed (throws otherwise: callers check first).</summary>

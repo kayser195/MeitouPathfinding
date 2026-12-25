@@ -315,17 +315,25 @@ sealed class PolygonTable
 }
 
 /// <summary>
-/// The hazard layer's targets on one line of MeitouClient versions: the methods it patches and the anchors it reads, each with its IL size. A
-/// set is used only when every one is found exactly as specified; otherwise the layer stays off for the session, with a notice.
+/// The hazard layer's targets on one line of MeitouClient versions: the methods it patches and the anchors it reads, each with its canonical
+/// fingerprint (2.1.1; up to 2.1.0 the IL size), and the game's reader list. A set is used only when every one is found exactly as specified;
+/// otherwise the layer stays off for the session, with a notice.
 /// </summary>
 public sealed record HazardTargetSet(string Versions, TargetSpec Expand, TargetSpec Relax, TargetSpec TryCross, TargetSpec FindCorridor, TargetSpec Search,
     TargetSpec Answer, TargetSpec LongRoute, TargetSpec Exact, TargetSpec[] Roads, TargetSpec[] Anchors, bool HitLimit)
 {
+    /// <summary>Each target's canonical fingerprint on the versions of this set, by <see cref="TargetSpec.ToString"/> (2.1.1).</summary>
+    public IReadOnlyDictionary<string, string> Prints { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The game's reader list on the versions of this set (<see cref="Gate.Readers"/>, 2.1.1).</summary>
+    public IReadOnlyList<string> Readers { get; init; } = [];
+
     /// <summary>Every target: the patched ones and the anchors.</summary>
     public IEnumerable<TargetSpec> All => [Expand, Relax, TryCross, FindCorridor, Search, Answer, LongRoute, Exact, .. Roads, .. Anchors];
 }
 
-/// <summary>The hazard layer's target sets (IL sizes from PathfindingLab results/hazard-210-measure-report.md section 1, re-read per version).</summary>
+/// <summary>The hazard layer's target sets (IL sizes from PathfindingLab results/hazard-210-measure-report.md section 1, re-read per version;
+/// fingerprints and reader lists from PathfindingLab Lab211 "prints", 2.1.1).</summary>
 public static class HazardTargets
 {
     const string Query = "Meitou.Simulation.Navigation.NavQuery";
@@ -357,16 +365,33 @@ public static class HazardTargets
 
     public static readonly HazardTargetSet Before038 = new("0.33.0-0.37.0", Expand(253), Relax, TryCross, Targets.FindCorridor, Targets.Search, Answer(229),
         new(Walk, "LongRoute", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Boolean"], 670, true),
-        new(Walk, "Exact", ["NavWorld", "Vector3", "Vector3", "NavAgent"], 216, true), [], Costs, false);
+        new(Walk, "Exact", ["NavWorld", "Vector3", "Vector3", "NavAgent"], 216, true), [], Costs, false)
+    {
+        Prints = KnownPrints.HazardBefore038,
+        Readers = KnownPrints.ReadersBefore038,
+    };
 
     public static readonly HazardTargetSet From038 = new("0.38.1, 0.40.0", Expand(253), Relax, TryCross, Targets.FindCorridor, Targets.Search, Answer(432),
-        LongRoute6(582), Exact038, Roads038, [.. Costs, new(Walk, "Exact", ["NavWorld", "Vector3", "Vector3", "NavAgent"], 24, false)], false);
+        LongRoute6(582), Exact038, Roads038, [.. Costs, new(Walk, "Exact", ["NavWorld", "Vector3", "Vector3", "NavAgent"], 24, false)], false)
+    {
+        Prints = KnownPrints.Hazard038,
+        Readers = KnownPrints.Readers038,
+    };
 
-    public static readonly HazardTargetSet From041 = From038 with { Versions = "0.41.0, 0.42.0", FindCorridor = Targets.FindCorridor041, HitLimit = true };
+    public static readonly HazardTargetSet From041 = From038 with
+    {
+        Versions = "0.41.0, 0.42.0", FindCorridor = Targets.FindCorridor041, HitLimit = true, Prints = KnownPrints.Hazard041, Readers = KnownPrints.Readers038,
+    };
 
-    public static readonly HazardTargetSet From045 = From041 with { Versions = "0.45.0", Expand = Expand(155) };
+    public static readonly HazardTargetSet From045 = From041 with
+    {
+        Versions = "0.45.0", Expand = Expand(155), Prints = KnownPrints.Hazard045, Readers = KnownPrints.Readers045,
+    };
 
-    public static readonly HazardTargetSet From046 = From045 with { Versions = "0.46.1, 0.46.2", Answer = Answer(479), LongRoute = LongRoute6(453) };
+    public static readonly HazardTargetSet From046 = From045 with
+    {
+        Versions = "0.46.1, 0.46.2, 0.47.1", Answer = Answer(479), LongRoute = LongRoute6(453), Prints = KnownPrints.Hazard046, Readers = KnownPrints.Readers046,
+    };
 
     /// <summary>Every set, newest first.</summary>
     public static readonly HazardTargetSet[] Sets = [From046, From045, From041, From038, Before038];
@@ -377,16 +402,22 @@ public static class HazardTargets
         sets ??= Sets;
         List<TargetCheck>? best = null;
         HazardTargetSet? bestSet = null;
+        string? bestReaders = null;
         foreach (var set in sets)
         {
-            var checks = set.All.Select(Targets.Check).ToList();
-            if (checks.All(c => c.Ok)) return (set, checks, null);
-            if (best is null || checks.Count(c => !c.Ok) < best.Count(c => !c.Ok)) (best, bestSet) = (checks, set);
+            var checks = Checks(set);
+            string? readers = Gate.ReadersDiffer(set.Readers);
+            if (checks.All(c => c.Ok) && readers is null) return (set, checks, null);
+            if (best is null || Targets.Bad(checks, readers) < Targets.Bad(best, bestReaders)) (best, bestSet, bestReaders) = (checks, set, readers);
         }
         if (best is null) return (null, [], "no target set");
-        var bad = best.First(c => !c.Ok);
-        return (null, best, $"{bad.Spec} {bad.Problem} (closest: the set for {bestSet!.Versions}; {best.Count(c => !c.Ok)} of {best.Count} targets differ)");
+        return (null, best, $"{Targets.First(best, bestReaders)} (closest: the set for {bestSet!.Versions}; {Targets.Bad(best, bestReaders)} of "
+            + $"{best.Count + 1} checks differ)");
     }
+
+    /// <summary>The checks of every target of <paramref name="set"/> against its fingerprints.</summary>
+    public static List<TargetCheck> Checks(HazardTargetSet set) =>
+        [.. set.All.Select(s => Targets.Check(s, set.Prints.GetValueOrDefault(s.ToString()) ?? "none"))];
 }
 
 /// <summary>The hazard layer's counters (this session, every world).</summary>
@@ -433,6 +464,9 @@ public static class HazardLayer
 
     /// <summary>The layer's state: Active (installed, follows the world's tuning), Refused (unknown version), Faulted (3 faults), Off.</summary>
     public static (GuardState State, string? Why) State => (s_state, s_why);
+
+    /// <summary>Whether the layer was refused at start because no known set matches this MeitouClient version (2.1.1: the notice's case).</summary>
+    public static bool UnknownVersion { get; private set; }
 
     /// <summary>Whether the layer runs (installed and not faulted).</summary>
     public static bool Running => s_on;
@@ -492,6 +526,7 @@ public static class HazardLayer
     {
         if (Set is not null) return;
         s_installed = false;
+        UnknownVersion = false;
         (s_state, s_why) = (GuardState.Off, null);
     }
 
@@ -547,6 +582,7 @@ public static class HazardLayer
         Checks = checks;
         if (set is null)
         {
+            UnknownVersion = true;
             Refuse($"{problem} (this MeitouClient version's search differs from the ones the layer was proven on)");
             return;
         }

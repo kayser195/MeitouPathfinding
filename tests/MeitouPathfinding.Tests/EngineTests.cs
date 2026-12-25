@@ -201,16 +201,18 @@ static class EngineTests
         EngineGuards.ResetForTests();
         var log = new List<string>();
         var current = Targets.Resolve().Set!;
-        var wrong = current with { All = [.. current.All.Select(t => t == current.FindCorridor ? t with { IlSize = t.IlSize + 1 } : t)] };
+        var wrong = GateTests.Reprinted(current, current.FindCorridor);
         EngineGuards.Install(new Harmony("tests.refused"), new EngineOptions(), log.Add, [wrong]);
         c.That(EngineGuards.Guard.State == GuardState.Refused && EngineGuards.Remember.State == GuardState.Refused, "both refused",
             EngineGuards.Describe(EngineGuards.Guard));
-        c.That(EngineGuards.Guard.Why?.Contains("IL size") == true, "the reason names the IL size", EngineGuards.Guard.Why);
+        c.That(EngineGuards.Guard.Why?.Contains("fingerprint") == true && EngineGuards.Guard.Why.Contains("IL size"), "the reason names the fingerprint",
+            EngineGuards.Guard.Why);
         c.That(log.Count(l => l.Contains("left out")) == 1, "logged once", string.Join(" / ", log));
         c.That(!EngineGuards.Running.Guard && !EngineGuards.Running.Memo, "nothing runs");
         EngineGuards.Switch(true, true);
         c.That(!EngineGuards.Running.Guard, "a refused guard cannot be switched on");
         var missing = current with { All = [.. current.All.Select(t => t == current.NextStart ? t with { Name = "NextStartRenamed" } : t)] };
+        c.That(!EngineGuards.UnknownVersion || EngineGuards.Guard.State == GuardState.Refused, "an unknown version is marked so");
         EngineGuards.ResetForTests();
         EngineGuards.Install(new Harmony("tests.refused"), new EngineOptions(), log.Add, [missing]);
         c.That(EngineGuards.Guard.State == GuardState.Refused && EngineGuards.Guard.Why?.Contains("not found") == true, "a missing method refuses",
@@ -230,14 +232,14 @@ static class EngineTests
         "0.38.1" or "0.40.0" => "0.38.1, 0.40.0",
         "0.41.0" or "0.42.0" => "0.41.0, 0.42.0",
         "0.45.0" => "0.45.0",
-        "0.46.1" or "0.46.2" => "0.46.1, 0.46.2",
+        "0.46.1" or "0.46.2" or "0.47.1" => "0.46.1, 0.46.2, 0.47.1",
         _ => null,
     };
 
     /// <summary>
-    /// Every target of the set this game takes, one at a time, with its IL size one byte off in that set (the other sets as they are): no set
-    /// matches any more, as on a MeitouClient version the guards were not proven on, and the guards are refused at start with the usual notice
-    /// and log line instead of installing.
+    /// Every target of the set this game takes, one at a time, with another fingerprint in that set (the other sets as they are): no set
+    /// matches any more, as on a MeitouClient version the guards were not proven on, and the guards are refused at start with the 2.1.1 notice
+    /// (both versions named, the detail only in the log) instead of installing.
     /// </summary>
     static void Mutated(Checks c)
     {
@@ -247,14 +249,15 @@ static class EngineTests
         foreach (var target in current.All)
         {
             var log = new List<string>();
-            var changed = current with { All = [.. current.All.Select(t => t == target ? t with { IlSize = t.IlSize + 1 } : t)] };
+            var changed = GateTests.Reprinted(current, target);
             EngineGuards.ResetForTests();
             EngineGuards.Install(new Harmony("tests.mutated"), new EngineOptions(), log.Add, [.. Targets.Sets.Select(x => x == current ? changed : x)]);
             bool off = EngineGuards.Guard.State == GuardState.Refused && EngineGuards.Remember.State == GuardState.Refused && EngineGuards.Set is null
                 && !EngineGuards.Running.Guard && !EngineGuards.Running.Memo;
             string? notice = Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember);
-            bool told = notice?.Contains("engine guards off") == true && notice.Contains("IL size") && notice.Contains(target.ToString())
-                && log.Count(l => l.Contains("left out") && l.Contains("differs from the ones the guards were proven on")) == 1;
+            bool told = GateTests.NamesBothVersions(notice, "engine guards off") && !notice!.Contains("fingerprint") && EngineGuards.UnknownVersion
+                && log.Count(l => l.Contains("left out") && l.Contains("fingerprint")
+                    && l.Contains("differs from the ones the guards were proven on")) == 1;
             c.That(off && told, $"{target} one byte off: guards refused, notice shown", notice ?? string.Join(" / ", log));
             if (off && told) refused++;
         }
@@ -278,7 +281,7 @@ static class EngineTests
         c.That(EngineGuards.Set?.Versions == (TargetsExpected(game) ?? EngineGuards.Set?.Versions), $"the set for this game ({game})",
             EngineGuards.Set?.Versions);
         foreach (var other in Targets.Sets.Where(x => x != EngineGuards.Set))
-            c.That(other.All.Select(Targets.Check).Any(x => !x.Ok), $"the set for {other.Versions} does not match this game");
+            c.That(Targets.Checks(other).Any(x => !x.Ok), $"the set for {other.Versions} does not match this game");
         c.That(EngineGuards.Guard.State == GuardState.Active && EngineGuards.Remember.State == GuardState.Active, "both active");
     }
 
@@ -689,7 +692,8 @@ static class EngineTests
         var shown = new InForceTexts();
         Ui.EngineRows.Fill(shown, new EngineCounters(3, 300000, 2, 0, 0, 0, 0, 4, 400000, 3, 9, 0, 12, 5.5, 1.2, 0),
             (GuardState.Active, null), (GuardState.Refused, "x"));
-        c.That(shown.Skipped.StartsWith("3 searches") && shown.Engine.Contains("refused: x"), "the rows' texts", shown.Engine);
+        c.That(shown.Skipped.StartsWith("3 searches") && shown.Engine == "skip hopeless searches active; remember repeated requests off: left out at "
+            + "start (see the log); 0 faults", "the rows' texts", shown.Engine);
         c.That(Ui.EngineRows.Notice((GuardState.Active, null), (GuardState.Active, null)) is null
             && Ui.EngineRows.Notice((GuardState.Faulted, "3 faults"), (GuardState.Off, null))!.Contains("3 faults"), "the notice only for a guard not running");
     }

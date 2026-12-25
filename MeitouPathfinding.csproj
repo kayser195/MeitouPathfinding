@@ -8,7 +8,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>MeitouPathfinding</AssemblyName>
     <RootNamespace>MeitouPathfinding</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.1.1</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -74,6 +74,63 @@
            Text="MeitouPathfinding.mod is missing or too short ($(_PlaceholderModSize) characters): it must be an FCS type 16/17 header with 0 records." />
   </Target>
 
+  <!-- FCS reads every installed mod's .mod header when it opens (InheritFiles): each header string goes into one shared 4,096-byte buffer that
+       it doubles only once, so a string over 8,192 bytes throws (ArgumentException in GameData.readString) and FCS crashes before any mod is
+       chosen (2.1.1's first .mod: an 8,254-byte description). The check walks the header as FCS does (author, description, dependencies,
+       references, merged and delete-request names) and refuses any string over 8,000 bytes, and a header it cannot walk to its stated end. -->
+  <UsingTask TaskName="CheckFcsHeader" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <File ParameterType="System.String" Required="true" />
+      <Limit ParameterType="System.Int32" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        byte[] d = System.IO.File.ReadAllBytes(File);
+        int p = 0;
+        string bad = null;
+        System.Func<int> i32 = () => { if (p + 4 > d.Length) throw new System.IO.EndOfStreamException(); int v = System.BitConverter.ToInt32(d, p); p += 4; return v; };
+        System.Func<int> u8 = () => { if (p + 1 > d.Length) throw new System.IO.EndOfStreamException(); return d[p++]; };
+        System.Action<string> str = name =>
+        {
+            int at = p, n = i32();
+            if (n <= 0) return;
+            if (n > Limit && bad == null) bad = name + ": " + n + " bytes at byte " + at;
+            if (p + n > d.Length) throw new System.IO.EndOfStreamException();
+            p += n;
+        };
+        try
+        {
+            int fileType = i32();
+            if (fileType < 17) { Log.LogError(File + ": FCS file type " + fileType + ", expected 17 (a header with its length)."); return false; }
+            long end = (uint)i32() + (long)p;
+            i32();
+            str("author"); str("description"); str("dependencies"); str("references");
+            if (p < end)
+            {
+                i32(); i32(); int merged = u8();
+                for (int k = 0; k < merged; k++) { if (i32() > 256) break; p -= 4; str("merged name"); i32(); i32(); }
+            }
+            if (p < end)
+            {
+                int deletes = u8();
+                while (deletes-- > 0) { str("delete-request name"); i32(); str("delete-request items"); }
+            }
+            if (p != end) { Log.LogError(File + ": the header walk ends at byte " + p + ", the header says " + end + ": an FCS header field this check does not know."); return false; }
+        }
+        catch (System.IO.EndOfStreamException) { Log.LogError(File + ": the header ends early (" + d.Length + " bytes)."); return false; }
+        if (bad != null)
+        {
+            Log.LogError(File + ": the .mod header's " + bad + " is over " + Limit + " bytes. The Forgotten Construction Set cannot read a header text over 8,192 bytes: it crashes while opening (ArgumentException in GameData.readString), before any mod is chosen. Shorten it.");
+            return false;
+        }
+        ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="CheckFcsReadable" BeforeTargets="CopyFilesToOutputDirectory">
+    <CheckFcsHeader File="$(MSBuildProjectDirectory)/MeitouPathfinding.mod" Limit="8000" />
+  </Target>
+
   <Target Name="CheckWorkshopInfo" BeforeTargets="CopyFilesToOutputDirectory">
     <PropertyGroup>
       <_WorkshopInfo>$(MSBuildProjectDirectory)/_MeitouPathfinding.info</_WorkshopInfo>
@@ -92,6 +149,7 @@
   <Target Name="CheckWorkshopOutput" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
     <Error Condition="!Exists('$(OutDir)_MeitouPathfinding.info') Or !Exists('$(OutDir)_MeitouPathfinding.img') Or !Exists('$(OutDir)MeitouPathfinding.mod')"
            Text="the output folder $(OutDir) lacks _MeitouPathfinding.info, _MeitouPathfinding.img or MeitouPathfinding.mod." />
+    <CheckFcsHeader File="$(OutDir)MeitouPathfinding.mod" Limit="8000" />
   </Target>
 
 </Project>

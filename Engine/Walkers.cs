@@ -403,6 +403,25 @@ public static class Walkers
     const string Ai = "Meitou.Simulation.Ai.AiSystem";
     const string Walk = "Meitou.Simulation.Navigation.NavmeshWalkability";
 
+    /// <summary>The fingerprint of every method the fixes looked up at install ("missing" for one not found), by "Type.Name" (2.1.1).</summary>
+    public static IReadOnlyDictionary<string, string> LookedUp { get; private set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Whether <paramref name="prints"/> are those of a checked MeitouClient line (<see cref="KnownPrints.Walkers"/>): the walker fixes are not
+    /// turned off on changed code (they change NPC behaviour on purpose, no answer has to stay the game's), but the log says so (2.1.1).
+    /// </summary>
+    public static string CodeMatch(IReadOnlyDictionary<string, string> prints)
+    {
+        foreach (var (versions, known) in KnownPrints.Walkers)
+            if (prints.Count == known.Count && prints.All(p => known.GetValueOrDefault(p.Key) == p.Value))
+                return $"the {prints.Count} methods they look up are as on the checked MeitouClient {versions}";
+        var changed = prints.Where(p => !KnownPrints.Walkers.Any(k => k.Prints.GetValueOrDefault(p.Key) == p.Value)).Select(p => p.Key).ToList();
+        return changed.Count == 0
+            ? $"the {prints.Count} methods they look up are each as on a checked MeitouClient version, not all on the same one; the fixes run as installed"
+            : $"{changed.Count} of the {prints.Count} methods they look up differ from every checked MeitouClient version ({string.Join(", ", changed)}); "
+              + "the fixes run as installed";
+    }
+
     /// <summary>
     /// Finds the fixes' targets on the running MeitouClient and patches them; a fix whose targets are missing, have other parameters or could be
     /// inlined (IL of 100 bytes or less) is left out and logged. Once per process.
@@ -414,12 +433,14 @@ public static class Walkers
         var missing = new List<string>();
         var asm = typeof(MovementSystem).Assembly;
 
+        var looked = new Dictionary<string, MethodInfo?>();
         MethodInfo? Find(string type, string name, int parameters, bool largest = false)
         {
             var t = asm.GetType(type);
             var all = t?.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance)
                 .Where(m => m.Name == name).OrderByDescending(m => m.GetParameters().Length).ToList();
             var m = largest ? all?.FirstOrDefault() : all?.FirstOrDefault(x => x.GetParameters().Length == parameters);
+            looked[$"{type.Split('.')[^1]}.{name}"] = m is not null && (largest || m.GetParameters().Length == parameters) ? m : null;
             int il = m?.GetMethodBody()?.GetILAsByteArray()?.Length ?? 0;
             if (m is null || (!largest && m.GetParameters().Length != parameters)) missing.Add($"{type.Split('.')[^1]}.{name} not found");
             else if (il <= Targets.MaxInlineIl) missing.Add($"{type.Split('.')[^1]}.{name} too small to patch ({il} bytes)");
@@ -432,6 +453,8 @@ public static class Walkers
         var navOf = asm.GetType(Walk)?.GetMethod("Of", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static, [typeof(IWalkability)]);
         var canCut = asm.GetType(Movement)?.GetMethod("CanCut", BindingFlags.NonPublic | BindingFlags.Static,
             [typeof(IWalkability), typeof(Vector3), typeof(Vector3), typeof(float)]);
+        looked["NavmeshWalkability.Of"] = navOf;
+        looked["MovementSystem.CanCut"] = canCut;
         if (navOf is not null) s_navOf = navOf.CreateDelegate<Func<IWalkability, NavmeshWalkability?>>();
         if (canCut is not null) s_canCut = canCut.CreateDelegate<Func<IWalkability, Vector3, Vector3, float, bool>>();
         if (s_navOf is null) missing.Add("NavmeshWalkability.Of not found");
@@ -453,6 +476,9 @@ public static class Walkers
             var thinkFollow = Find(Movement, "ThinkFollow", 7);
             var followed = asm.GetType(Movement)?.GetMethod("Followed", BindingFlags.NonPublic | BindingFlags.Static,
                 [typeof(World), typeof(Squad), typeof(CharacterCold)]);
+            looked["MovementSystem.Followed"] = followed;
+            looked["NavmeshWalkability.ClosedDoor"] = typeof(NavmeshWalkability).GetMethod("ClosedDoor", BindingFlags.NonPublic | BindingFlags.Static,
+                [typeof(ZoneNavMesh), typeof(int), typeof(NavDoors)]);
             if (followed is not null && followed.ReturnType == typeof(CharacterId))
                 s_followed = followed.CreateDelegate<Func<World, Squad?, CharacterCold, CharacterId>>();
             else missing.Add("MovementSystem.Followed not found");
@@ -515,7 +541,9 @@ public static class Walkers
 
         Available = new WalkerTuning(backOff, recover, longSteps, floorBand);
         Missing = missing.Count == 0 ? null : string.Join("; ", missing);
-        log($"walker fixes installed: {Available.Describe().Replace("walker fixes: ", "")}{(Missing is null ? "" : " (left out: " + Missing + ")")}.");
+        LookedUp = looked.ToDictionary(x => x.Key, x => x.Value is null ? "missing" : Gate.Fingerprint(x.Value));
+        log($"walker fixes installed: {Available.Describe().Replace("walker fixes: ", "")}{(Missing is null ? "" : " (left out: " + Missing + ")")}; "
+            + CodeMatch(LookedUp) + ".");
         return Available;
     }
 

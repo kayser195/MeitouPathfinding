@@ -76,6 +76,9 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         // tuning switches the layer on. An unknown version: nothing patched, a notice.
         HazardLayer.Install(context.Harmony, context.Log);
 
+        // 2.1.1: what the version gate measured for the three installs, and the time it took (once per process).
+        context.Log($"{Gate.Cost()} (MeitouClient {Gate.GameVersion}).");
+
         var worlds = new WorldCounter();
         context.RegisterCommand("route-tuning", new RouteTuningCodec(), RouteLink.Allow);
         context.RegisterCommand("walker-tuning", new WalkerTuningCodec(), WalkerLink.Allow);

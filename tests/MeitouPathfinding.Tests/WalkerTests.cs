@@ -22,6 +22,8 @@ static class WalkerTests
             c.That(available.FloorBand, "floor band installed", Walkers.Missing);
             c.That(Walkers.Missing is null, "nothing left out", Walkers.Missing);
             c.That(Walkers.Install(new Harmony("tests.walkers.again"), log.Add) == available && log.Count == 1, "installed once per process");
+            c.That(log[0].StartsWith("walker fixes installed: ") && log[0].Contains("; the 15 methods they look up are as on the checked MeitouClient "),
+                "one line: what was installed, and that the code they patch is a checked version's (2.1.1)", log[0]);
         }),
         ("walkers: off leaves the game's values", c =>
         {
