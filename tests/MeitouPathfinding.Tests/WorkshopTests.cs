@@ -10,8 +10,8 @@ static class WorkshopTests
 {
     const string Name = "MeitouPathfinding", WorkshopId = "3857516752";
 
-    /// <summary>The .mod header version of the release before this one (2.1.0); the project's must be above it.</summary>
-    const int PreviousVersion = 13;
+    /// <summary>The .mod header version of the release before this one (2.2.0); the project's must be above it.</summary>
+    const int PreviousVersion = 15;
 
     /// <summary>
     /// The longest header string allowed (bytes). FCS reads each header string into one shared 4,096-byte buffer it doubles only once, so a
@@ -97,42 +97,19 @@ static class WorkshopTests
 
     public static readonly (string Name, Action<Checks> Run)[] All =
     [
-        ("the .mod: FCS type 17, no records, version raised, the author kept, the description MIT with no 1.x preset values", c =>
+        ("the .mod: FCS type 17, no records, version raised, the author kept, the description the one in tools/", c =>
         {
             var file = FcsReader.ReadFile(Path.Combine(Root, Name + ".mod"));
             c.That(file.FileType == FcsFileType.V17, "type 17", file.FileType.ToString());
             c.That(file.Records.Count == 0, "no records");
             c.That(file.Version == PreviousVersion + 1, $"header version {PreviousVersion + 1}", file.Version.ToString());
             c.That(file.Author == "kayser195", "author kept", file.Author);
-            c.That(file.Description.Contains("MIT since 2.0.0") && file.Description.Contains("1.0.0 to 1.3.4 stay under CC BY-SA 4.0"),
-                "the licence said: MIT, 1.x CC BY-SA as published");
-            foreach (string old in new[] { "SCAR", "Dimencia", "licence file included", "0.36", "0.625", "0.8125", "(to 9)", "16 to 13", "water avoidance 9 and 30" })
-                c.That(!file.Description.Contains(old), $"no 1.x preset claim or credit: \"{old}\"");
-            c.That(file.Description.Contains("16 to 9 in Balanced, 8.1 in Aggressive") && file.Description.Contains("under 6 to 6")
-                && file.Description.Contains("under 10 to 10"), "the 2.0.0 numbers said");
-            c.That(file.Description.Contains("2.0.0:") && file.Description.Contains("rebuilds the navmesh cache once")
-                && file.Description.Contains("Custom keeps its values"), "2.0.0 said: own presets, migration, one cache rebuild");
-            c.That(!file.Description.Contains("squads together"), "no squad-keeping claim");
-            c.That(!file.Description.Contains("knows no acid"), "2.1.0: the old \"knows no acid\" line is gone");
-            c.That(file.Description.Contains("2.1.0: hostile towns and acid water") && file.Description.Contains("NPCs only")
-                && file.Description.Contains("Never forbidden") && file.Description.Contains("No acid ground and no acid rain")
-                && file.Description.Contains("not spawned camps or nests") && file.Description.Contains("not on long road trips")
-                && file.Description.Contains("the host's settings apply and everyone needs the same version"),
-                "2.1.0 said: what the layer does and its limits (placed towns only, no acid ground or rain, NPCs only, not on road trips, multiplayer)");
-            c.That(file.Description.Contains("2.1.1: the engine guards and the hazard layer recognise MeitouClient's path search by its code, not its size")
-                && file.Description.Contains("checked up to 0.47.1")
-                && file.Description.Contains("switch themselves off with a notice naming both versions (the game's own search runs) until an updated MeitouPathfinding turns them on"),
-                "2.1.1 said: the gate by code, what an unchecked version does, the honest limit");
-            c.That(file.Description.Contains("same start profile"), "multiplayer start profile said");
-            c.That(file.Description.Contains("Engine guards") && file.Description.Contains("exactly the game's own"), "the engine guards said, answers unchanged");
-            c.That(file.Description.Contains("Walker fixes") && file.Description.Contains("NPC behaviour"), "the walker fixes said, NPC behaviour changed");
-            c.That(file.Description.Contains("1.3.1") && file.Description.Contains("Provisional"), "1.3.1 said: the back-off on Provisional answers, the rows");
-            c.That(file.Description.Contains("1.3.2") && file.Description.Contains("followers") && file.Description.Contains("beside the navmesh"),
-                "1.3.2 said: followers back off too, NPCs beside the navmesh put back");
-            c.That(file.Description.Contains("1.3.3") && file.Description.Contains("seam") && file.Description.Contains("wall floor band"),
-                "1.3.3 said: the seam rule, under the wall floor band switch");
-            c.That(file.Description.Contains("tested on MeitouClient 0.33.0 to 0.37.0, 0.38.1, 0.40.0, 0.41.0, 0.42.0, 0.45.0, 0.46.1, 0.46.2 and 0.47.1")
-                && file.Description.Contains("still run first"), "the guards' tested versions, the game's own walker fixes since 0.45.0");
+            string text = File.ReadAllText(Path.Combine(Root, "tools", "description.txt")).Trim();
+            c.That(file.Description.ReplaceLineEndings("\n") == text, "the description is tools/description.txt");
+            c.That(text.Contains("MIT since 2.0.0") && text.Contains("1.0.0 to 1.3.4") && text.Contains("CC BY-SA 4.0"), "the licence said: MIT, 1.x CC BY-SA as published");
+            c.That(text.Contains("Requires MeitouClient 0.49.1 or later") && text.Contains("the mod stays on") && !text.Contains("until I update"),
+                "the minimum version, and what an update does");
+            c.That(text.Contains("Every player needs the same version"), "multiplayer said");
         }),
         ("the .mod header FCS can read: no header string over 8,000 bytes (FCS crashes on one over 8,192), in the project and the Release folder", c =>
         {
@@ -175,12 +152,16 @@ static class WorkshopTests
         {
             using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "meitou.json")));
             string version = manifest.RootElement.GetProperty("version").GetString()!;
-            c.That(version == "2.1.1", "meitou.json 2.1.1", version);
-            c.That(File.ReadAllText(Path.Combine(Root, Name + ".csproj")).Contains("<Version>2.1.1</Version>"), "the project 2.1.1");
-            c.That(typeof(PathfindingMod).Assembly.GetName().Version?.ToString(3) == "2.1.1", "the DLL 2.1.1",
+            c.That(version == "2.3.0", "meitou.json 2.3.0", version);
+            c.That(File.ReadAllText(Path.Combine(Root, Name + ".csproj")).Contains("<Version>2.3.0</Version>"), "the project 2.3.0");
+            c.That(typeof(PathfindingMod).Assembly.GetName().Version?.ToString(3) == "2.3.0", "the DLL 2.3.0",
                 typeof(PathfindingMod).Assembly.GetName().Version?.ToString());
-            c.That(typeof(Engine.EngineGuards).Assembly.GetName().Version?.ToString(3) == "2.1.1", "the engine DLL 2.1.1");
-            c.That(File.ReadAllText(Path.Combine(Root, "Engine", "MeitouPathfinding.Engine.csproj")).Contains("<Version>2.1.1</Version>"), "the engine project 2.1.1");
+            c.That(typeof(Engine.EngineGuards).Assembly.GetName().Version?.ToString(3) == "2.3.0", "the engine DLL 2.3.0");
+            c.That(File.ReadAllText(Path.Combine(Root, "Engine", "MeitouPathfinding.Engine.csproj")).Contains("<Version>2.3.0</Version>"), "the engine project 2.3.0");
+            // The minimum version and the reference package are one.
+            c.That(manifest.RootElement.GetProperty("gameVersion").GetString() == ">=" + Engine.Targets.OldestGame, "the minimum MeitouClient is the checked one");
+            foreach (string project in new[] { Name + ".csproj", Path.Combine("Engine", "MeitouPathfinding.Engine.csproj") })
+                c.That(File.ReadAllText(Path.Combine(Root, project)).Contains($"\"Meitou.References\" Version=\"{Engine.Targets.OldestGame}\""), $"{project}: its reference package");
             var assemblies = manifest.RootElement.GetProperty("assemblies").EnumerateArray().Select(a => a.GetString()).ToList();
             c.That(assemblies.SequenceEqual(["MeitouPathfinding.Engine.dll", "MeitouPathfinding.dll"]), "meitou.json lists both DLLs",
                 string.Join(", ", assemblies));

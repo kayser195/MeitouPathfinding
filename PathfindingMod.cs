@@ -72,11 +72,11 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         // The walker fixes' patches are installed for the whole session; each does nothing until the world's tuning switches it on.
         Walkers.Install(context.Harmony, context.Log);
 
-        // The hazard layer's patches (2.1.0), for the whole session on a known version; each gives the game's value until the world's hazard
-        // tuning switches the layer on. An unknown version: nothing patched, a notice.
+        // The hazard layer's patches (2.1.0), for the whole session; each gives the game's value until the world's hazard
+        // tuning switches the layer on. When something it needs is gone: nothing patched, a notice.
         HazardLayer.Install(context.Harmony, context.Log);
 
-        // 2.1.1: what the version gate measured for the three installs, and the time it took (once per process).
+        // What was read of the game's code for the three installs, and the time it took (once per process).
         context.Log($"{Gate.Cost()} (MeitouClient {Gate.GameVersion}).");
 
         var worlds = new WorldCounter();

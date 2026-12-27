@@ -53,6 +53,9 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     /// </summary>
     string? _hazardNotice;
 
+    /// <summary>The walker fixes' notice shown last (2.3.0).</summary>
+    string? _walkerNotice;
+
     /// <summary>
     /// Once a frame: keeps the view, sends the route tuning when it changed, shows the overlapping-mod notice.
     /// </summary>
@@ -79,6 +82,13 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
             _hazardNotice = hazard;
             log(hazard);
             frame.Notify(hazard);
+        }
+
+        if (!frame.TitleOpen && InForce.WalkerNotice(WalkerLink.From(settings), Walkers.Available) is { } fixes && fixes != _walkerNotice)
+        {
+            _walkerNotice = fixes;
+            log(fixes);
+            frame.Notify(fixes);
         }
 
         overlapping.Frame(frame);

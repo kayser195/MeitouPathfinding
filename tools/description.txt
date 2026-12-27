@@ -1,0 +1,76 @@
+[h1]Better Pathfinding Meitou[/h1]
+Characters start and stop faster, big animals take shorter detours, land races keep out of the water more, and NPCs get stuck less and walk around hostile towns and acid lakes. It works on every race, vanilla or modded.
+
+[b]Requires MeitouClient 0.49.1 or later.[/b] It does not work on vanilla Kenshi or RE_Kenshi.
+
+[h2]Movement and routes (every race)[/h2]
+[list]
+[*][b]Faster starts and stops:[/b] every race reaches its speed sooner and stops on its spot instead of overshooting.
+[*][b]Shorter detours for big animals:[/b] wide races whose path size is bigger than their body get a smaller one, so they fit where they should. A Bonedog goes from 10 to 5, a Beak Thing from 16 to 9, a Cage Beast from 24 to 17.5. Humans and smaller races stay as they are.
+[*][b]Water avoidance:[/b] land races go around lakes and rivers more often. Races that like water (crabs, fishmen, raptors, turtles, leviathans) keep their own values.
+[*][b]Road preference:[/b] an optional switch and slider for how much your own characters prefer roads.
+[*][b]Fix for modded races:[/b] races left with placeholder values get the normal human acceleration instead of starting very slowly.
+[/list]
+
+[h2]Smarter NPCs[/h2]
+[i]NPCs only. These never act on your own characters. Each one has its own switch.[/i]
+[list]
+[*][b]Avoid hostile towns:[/b] NPCs walk around towns, villages, outposts, slave camps, military bases and prisons of factions hostile to them.
+[*][b]Avoid acid water:[/b] NPCs walk around deep water in acidic regions. Races immune to acid are left alone.
+[*][b]No more endless retries:[/b] an NPC that can't reach its goal waits longer between tries (2 seconds, up to 60) and tries again when a door opens. Squad followers do the same.
+[*][b]Stuck NPCs recover:[/b] NPCs standing off the walkable ground, or just beside it, are put back on their path.
+[*][b]Steep stairs:[/b] NPCs far from the camera no longer stop on steep stairs.
+[*][b]False walls ignored:[/b] walls of another floor, and seams between floor pieces (common in modded buildings), no longer block NPCs.
+[/list]
+Animals ignore the town and acid rules. Nothing is forbidden: if the only way leads through, or the trip starts or ends in that town, NPCs still go.
+
+[h2]Less wasted work[/h2]
+[list]
+[*][b]Hopeless searches are skipped:[/b] the game no longer searches the whole area for a spot the walker can't fit into.
+[*][b]Repeated searches are remembered:[/b] a costly search asked again unchanged gets its earlier answer.
+[/list]
+Both only save work. Every path stays exactly the one the game would have found.
+
+[h2]Test results[/h2]
+[list]
+[*]28% less path-search work in a lab replay of 612 path requests.
+[*]Walkers passing a hostile town went from 54% of their path inside Stack to 0%, and from 63% inside The Hub to 3%. The way around can be longer.
+[*]An NPC stuck just beside the walkable ground gave up 262 times in 9 game minutes without the fix, and 0 times with it.
+[/list]
+
+[h2]Profiles[/h2]
+Press [b]Ctrl+Shift+N[/b] in game to switch, or change any setting yourself in Mod Settings.
+[table]
+[tr][th] [/th][th]VanillaSafe[/th][th]Balanced (default)[/th][th]Aggressive[/th][/tr]
+[tr][td]Minimum acceleration[/td][td]game's own[/td][td]24[/td][td]30[/td][/tr]
+[tr][td]Path size of wide races[/td][td]game's own[/td][td]body size[/td][td]90% of body size[/td][/tr]
+[tr][td]Minimum water avoidance[/td][td]game's own[/td][td]6[/td][td]10[/td][/tr]
+[tr][td]NPC fixes[/td][td]off[/td][td]on[/td][td]on[/td][/tr]
+[tr][td]Hostile town cost[/td][td]off[/td][td]x3[/td][td]x5[/td][/tr]
+[tr][td]Acid water cost[/td][td]off[/td][td]x3[/td][td]x3[/td][/tr]
+[/table]
+Larger races get less acceleration, and path size never goes below 4.5. The search savings and the modded race fix are on in every profile and have their own switches.
+
+[h2]Good to know[/h2]
+[list]
+[*][b]Restart needed:[/b] settings marked "(next start)" need a game restart. The first start after changing acceleration or path size is slower, once. Everything else applies right away.
+[*][b]After a MeitouClient update:[/b] the mod stays on. If an update removes something one feature needs, only that feature turns off, with a notice, and the rest keeps working. If the path search changed, the search savings also compare some of their answers with the game's own.
+[*][b]Not avoided:[/b] bandit camps and nests, acid ground and acid rain. Long road trips can still pass through hostile towns.
+[*][b]Your own towns[/b] are not avoided by hostile NPCs unless you turn that on.
+[*][b]Wide animals[/b] also stand closer together in fights and formations.
+[*][b]Other pathfinding mods:[/b] turn off data mods that set race footprint, acceleration or water values. The mod warns you if it finds one it knows.
+[*][b]Is it working?[/b] Mod Settings shows what is active and how often each fix has acted.
+[/list]
+
+[h2]Multiplayer[/h2]
+Every player needs the same version of the mod and the same "(next start)" race settings. The host's live settings apply to everyone.
+
+[h2]Install[/h2]
+[olist]
+[*]Subscribe, then enable MeitouPathfinding in the MeitouClient launcher.
+[*]Approve the prompt to trust the code mod.
+[/olist]
+
+[h2]Licence[/h2]
+MIT since 2.0.0, by kayser195. Source: https://github.com/kayser195/MeitouPathfinding
+Versions 1.0.0 to 1.3.4 used values from SCAR's Pathfinding Fix (SCARaw) and Dimencia's Pathfinding Fix (D.Mentia) and stay under CC BY-SA 4.0.

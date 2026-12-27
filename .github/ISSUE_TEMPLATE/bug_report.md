@@ -7,7 +7,7 @@ labels: bug
 
 **Mod version:** <!-- e.g. 1.0.0 (meitou.json, or the Workshop page) -->
 
-**MeitouClient version:** <!-- e.g. 0.33.0 -->
+**MeitouClient version:** <!-- e.g. 0.49.1 -->
 
 **Pathfinding profile:** <!-- VanillaSafe, Balanced, Aggressive or Custom (and which settings you changed) -->
 

@@ -359,9 +359,9 @@ public sealed class PathfindingSettings
     /// <summary>
     /// Whether each guard runs, and its faults; read-only.
     /// </summary>
-    [Setting("Guards", Hint = "Whether each guard is active, and faults caught in their code (3 turn them off for the session). A guard is "
-        + "left out at start when this MeitouClient version has not been checked (its path search differs from the checked versions'; "
-        + "read-only).", SubGroup = SoFar, MaxLength = 300)]
+    [Setting("Guards", Hint = "Whether each guard is active, and faults caught in their code (3 turn them off for the session). After a MeitouClient "
+        + "update that changes the path search the guards stay on and check some of their answers against the game's own; one is off only when "
+        + "something it needs is gone or an answer was wrong (read-only).", SubGroup = SoFar, MaxLength = 300)]
     public string EngineState
     {
         get => Shown.Engine;

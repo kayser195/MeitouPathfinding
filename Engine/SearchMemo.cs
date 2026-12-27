@@ -67,17 +67,15 @@ public readonly struct MemoKey : IEquatable<MemoKey>
 
 /// <summary>
 /// A remembered search's outcome: the corridor's polygons (null: no corridor), its start and end points and iterations, and for a nearest-point
-/// search the ground it closed (NavQuery.LastSearchReached's answer, read right after it by the caller; from MeitouClient 0.45.0 instead
-/// LastSearchReachedRanges' answer, a NavKeyRange[]). From 0.45.0 also the scratch's flags the search left (<see cref="Flags"/>: Exhaustive and
-/// HitLimit), given back with the remembered answer.
+/// search the ground it closed (NavQuery.LastSearchReachedRanges' answer, a NavKeyRange[], read right after it by the caller). Also the scratch's
+/// flags the search left (<see cref="Flags"/>: Exhaustive and HitLimit), given back with the remembered answer.
 /// </summary>
-public sealed class MemoEntry(NavRef[]? polygons, Vector3 start, Vector3 goal, int iterations, long[]? reached, Array? ranges = null,
+public sealed class MemoEntry(NavRef[]? polygons, Vector3 start, Vector3 goal, int iterations, Array? ranges = null,
     (bool Exhaustive, bool HitLimit)? flags = null)
 {
     public readonly NavRef[]? Polygons = polygons;
     public readonly Vector3 Start = start, Goal = goal;
     public readonly int Iterations = iterations;
-    public readonly long[]? Reached = reached;
 
     /// <summary>LastSearchReachedRanges' answer after the search (a NavKeyRange[]), or null.</summary>
     public readonly Array? Ranges = ranges;
@@ -87,8 +85,8 @@ public sealed class MemoEntry(NavRef[]? polygons, Vector3 start, Vector3 goal, i
 
     internal long Used;
 
-    /// <summary>What the entry counts against <see cref="SearchMemo.MaxReached"/>: its ground's polygon keys, or its key ranges.</summary>
-    internal long Weight => Reached?.Length ?? Ranges?.Length ?? 0;
+    /// <summary>What the entry counts against <see cref="SearchMemo.MaxReached"/>: its ground's key ranges.</summary>
+    internal long Weight => Ranges?.Length ?? 0;
 
     /// <summary>A new corridor equal to the one remembered (a new list each time: the caller owns it), or null.</summary>
     public NavQuery.Corridor? Corridor() => Polygons is null ? null : new NavQuery.Corridor([.. Polygons], Start, Goal, Iterations);
@@ -97,7 +95,7 @@ public sealed class MemoEntry(NavRef[]? polygons, Vector3 start, Vector3 goal, i
 /// <summary>
 /// The search memo: outcomes of costly searches (at least <see cref="MinIterations"/>) by everything they read (<see cref="MemoKey"/>), so an
 /// identical search later gives the remembered outcome instead of searching again. Bounded (least recently used out past
-/// <see cref="MaxEntries"/> entries or <see cref="MaxReached"/> polygon keys or key ranges of ground), thread-safe; everything is dropped when
+/// <see cref="MaxEntries"/> entries or <see cref="MaxReached"/> key ranges of ground), thread-safe; everything is dropped when
 /// a search comes on another world, door table or door version than the one remembered (an older world's or version's entry could never be
 /// asked for again except by a search still running on it).
 /// </summary>

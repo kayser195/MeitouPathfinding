@@ -135,8 +135,8 @@ static class EngineTests
     public static IEnumerable<(string, Action<Checks>)> All =>
     [
         ("engine: radius ladder", Ladder),
-        ("engine: refused when a target differs", Refused),
-        ("engine: a known version with any one target's size changed is unknown: guards off, with the notice", Mutated),
+        ("engine: only what is gone turns a guard off, and only that guard", Refused),
+        ("engine: any one target's code changed: both guards stay on, no notice, answers checked", Mutated),
         ("engine: installs on this version", Installs),
         ("engine: labels per radius class", Labels),
         ("engine: labels across a zone border", Border),
@@ -147,8 +147,11 @@ static class EngineTests
         ("engine: a new world gets new labels", Swap),
         ("engine: memo hit, miss, invalidation", MemoHits),
         ("engine: memo bound", MemoBound),
+        ("engine: changed code: answers checked against the game's own search, right ones keep the guards on", SelfCheck),
+        ("engine: changed code: one wrong answer turns that guard off and the game's own answer is used", SelfCheckWrong),
+        ("engine: a reader of the search the guards do not know gets the game's own state", UnknownReader),
         ("engine: scratch readers see the game's state", Scratch),
-        ("engine: the scratch's flags (0.41.0+) and key ranges (0.45.0+) the game's", FlagsAndRanges),
+        ("engine: the scratch's flags and key ranges the game's", FlagsAndRanges),
         ("engine: settings keys", SettingsKeys),
         ("engine: thread stress", Threads),
         ("engine: beside MeitouPathTelemetry's probes", Telemetry),
@@ -198,90 +201,190 @@ static class EngineTests
 
     static void Refused(Checks c)
     {
-        EngineGuards.ResetForTests();
-        var log = new List<string>();
-        var current = Targets.Resolve().Set!;
-        var wrong = GateTests.Reprinted(current, current.FindCorridor);
-        EngineGuards.Install(new Harmony("tests.refused"), new EngineOptions(), log.Add, [wrong]);
-        c.That(EngineGuards.Guard.State == GuardState.Refused && EngineGuards.Remember.State == GuardState.Refused, "both refused",
-            EngineGuards.Describe(EngineGuards.Guard));
-        c.That(EngineGuards.Guard.Why?.Contains("fingerprint") == true && EngineGuards.Guard.Why.Contains("IL size"), "the reason names the fingerprint",
-            EngineGuards.Guard.Why);
+        // The real install first: the patches are made once per process, for the targets it finds then.
+        Ensure();
+        var current = Targets.Current;
+        (GuardState Skip, GuardState Memo, List<string> Log) Try(TargetSet set)
+        {
+            var log = new List<string>();
+            EngineGuards.ResetForTests();
+            EngineGuards.Install(s_harmony ??= new Harmony("tests.engine"), new EngineOptions(), log.Add, set);
+            return (EngineGuards.Guard.State, EngineGuards.Remember.State, log);
+        }
+
+        // The search's entry gone: neither guard can run.
+        var (skip, memo, log) = Try(current with { FindCorridor = current.FindCorridor with { Name = "FindCorridorRenamed" } });
+        c.That(skip == GuardState.Refused && memo == GuardState.Refused && EngineGuards.Set is null, "the entry gone: both off", $"{skip} {memo}");
+        c.That(EngineGuards.Guard.Why == "NavQuery.FindCorridorRenamed is gone", "the reason names it", EngineGuards.Guard.Why);
         c.That(log.Count(l => l.Contains("left out")) == 1, "logged once", string.Join(" / ", log));
-        c.That(!EngineGuards.Running.Guard && !EngineGuards.Running.Memo, "nothing runs");
         EngineGuards.Switch(true, true);
-        c.That(!EngineGuards.Running.Guard, "a refused guard cannot be switched on");
-        var missing = current with { All = [.. current.All.Select(t => t == current.NextStart ? t with { Name = "NextStartRenamed" } : t)] };
-        c.That(!EngineGuards.UnknownVersion || EngineGuards.Guard.State == GuardState.Refused, "an unknown version is marked so");
-        EngineGuards.ResetForTests();
-        EngineGuards.Install(new Harmony("tests.refused"), new EngineOptions(), log.Add, [missing]);
-        c.That(EngineGuards.Guard.State == GuardState.Refused && EngineGuards.Guard.Why?.Contains("not found") == true, "a missing method refuses",
+        c.That(!EngineGuards.Running.Guard && !EngineGuards.Running.Memo, "a refused guard cannot be switched on");
+        string? notice = Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember);
+        Console.WriteLine("  notice (both gone): " + notice);
+        c.That(GateTests.DoesNotFit(notice, "skip hopeless searches and remember repeated requests"), "the notice", notice);
+
+        // Another parameter in it: the same.
+        (skip, memo, _) = Try(current with { FindCorridor = current.FindCorridor with { Parameters = [.. current.FindCorridor.Parameters, "Single"] } });
+        c.That(skip == GuardState.Refused && memo == GuardState.Refused && EngineGuards.Guard.Why == "NavQuery.FindCorridor no longer fits", "another parameter: both off",
             EngineGuards.Guard.Why);
+
+        // The A* loop gone (its iteration count): only the memo is off.
+        (skip, memo, log) = Try(current with { Search = current.Search with { Name = "SearchRenamed" } });
+        c.That(skip == GuardState.Active && memo == GuardState.Refused && EngineGuards.Running is (true, false), "the iteration count gone: only the memo off",
+            $"{skip} {memo}");
+        notice = Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember);
+        c.That(GateTests.DoesNotFit(notice, "remember repeated requests") && !notice!.Contains("skip"), "the notice names the memo only", notice);
+        var shown = new InForceTexts();
+        Ui.EngineRows.Fill(shown, EngineGuards.Counters with { Checked = 0 }, EngineGuards.Guard, EngineGuards.Remember);
+        c.That(shown.Engine.StartsWith("skip hopeless searches active; remember repeated requests off: does not fit this MeitouClient (see the log); ") && shown.Engine.Length <= 300,
+            "the row", shown.Engine);
+
+        // What neither guard needs: both stay on.
+        (skip, memo, _) = Try(current with { LastSearchReached = current.LastSearchReached with { Name = "Gone1" }, ReachedRanges = current.ReachedRanges with { Name = "Gone2" },
+            NextStart = current.NextStart with { Name = "Gone3" } });
+        c.That(skip == GuardState.Active && memo == GuardState.Active && Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember) is null,
+            "readers gone: both on, no notice", $"{skip} {memo}");
+
         var inline = new TargetSpec("Meitou.Simulation.Navigation.NavQuery", "Fits", ["NavRef", "Int32", "NavRef", "Single"], 36, Patched: true);
         c.That(Targets.Check(inline).Problem?.Contains("inlined") == true, "a small patched target is refused as inlinable", Targets.Check(inline).Problem);
         EngineGuards.ResetForTests();
-        EngineGuards.Install(new Harmony("tests.refused"), new EngineOptions(false, false), log.Add);
+        EngineGuards.Install(s_harmony!, new EngineOptions(false, false), log.Add);
         c.That(EngineGuards.Guard.State == GuardState.Off && EngineGuards.Remember.State == GuardState.Off, "both off in the settings: nothing installed");
         EngineGuards.ResetForTests();
     }
 
-    /// <summary>The set a known game version must take (null for a version the tests do not know).</summary>
-    static string? TargetsExpected(string game) => game switch
-    {
-        "0.33.0" or "0.34.0" or "0.35.0" or "0.37.0" => "0.33.0-0.37.0",
-        "0.38.1" or "0.40.0" => "0.38.1, 0.40.0",
-        "0.41.0" or "0.42.0" => "0.41.0, 0.42.0",
-        "0.45.0" => "0.45.0",
-        "0.46.1" or "0.46.2" or "0.47.1" => "0.46.1, 0.46.2, 0.47.1",
-        _ => null,
-    };
-
     /// <summary>
-    /// Every target of the set this game takes, one at a time, with another fingerprint in that set (the other sets as they are): no set
-    /// matches any more, as on a MeitouClient version the guards were not proven on, and the guards are refused at start with the 2.1.1 notice
-    /// (both versions named, the detail only in the log) instead of installing.
+    /// Every target, one at a time, with another fingerprint, as on a MeitouClient whose method changed: both guards install and run, there is no
+    /// notice, the log names the method, and the guards check their answers.
     /// </summary>
     static void Mutated(Checks c)
     {
-        EngineGuards.ResetForTests();
-        var current = Targets.Resolve().Set!;
-        int refused = 0;
+        var current = Targets.Current;
+        int on = 0;
         foreach (var target in current.All)
         {
             var log = new List<string>();
-            var changed = GateTests.Reprinted(current, target);
             EngineGuards.ResetForTests();
-            EngineGuards.Install(new Harmony("tests.mutated"), new EngineOptions(), log.Add, [.. Targets.Sets.Select(x => x == current ? changed : x)]);
-            bool off = EngineGuards.Guard.State == GuardState.Refused && EngineGuards.Remember.State == GuardState.Refused && EngineGuards.Set is null
-                && !EngineGuards.Running.Guard && !EngineGuards.Running.Memo;
-            string? notice = Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember);
-            bool told = GateTests.NamesBothVersions(notice, "engine guards off") && !notice!.Contains("fingerprint") && EngineGuards.UnknownVersion
-                && log.Count(l => l.Contains("left out") && l.Contains("fingerprint")
-                    && l.Contains("differs from the ones the guards were proven on")) == 1;
-            c.That(off && told, $"{target} one byte off: guards refused, notice shown", notice ?? string.Join(" / ", log));
-            if (off && told) refused++;
+            EngineGuards.Install(s_harmony!, new EngineOptions(), log.Add, GateTests.Reprinted(current, target));
+            bool ok = EngineGuards.Running is (true, true) && EngineGuards.Checking && EngineGuards.Changed.Any(n => n.EndsWith("." + target.Name))
+                && Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember) is null && log.Count == 1 && log[0].Contains(target.Name) && log[0].Contains("stay on");
+            c.That(ok, $"{target} changed: both on, checked, no notice", string.Join(" / ", log));
+            if (ok) on++;
         }
-        c.That(refused == current.All.Length, $"all {current.All.Length} targets of {current.Versions} checked", refused.ToString());
+        c.That(on == current.All.Length, $"all {current.All.Length} targets", on.ToString());
         EngineGuards.ResetForTests();
         Ensure();
-        c.That(EngineGuards.Set == current && EngineGuards.Guard.State == GuardState.Active, "the real set installs again");
-        // The settings rows on a version of a known set: both guards read as on, and no notice.
-        var shown = new InForceTexts();
-        Ui.EngineRows.Fill(shown, EngineGuards.Counters, EngineGuards.Guard, EngineGuards.Remember);
-        c.That(shown.Engine.StartsWith("skip hopeless searches active; remember repeated requests active; ")
-            && Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember) is null, $"the rows read as on for {current.Versions}", shown.Engine);
+    }
+
+    /// <summary>The whole answers with the check on: every one of the first 32 a guard gives is run for real, then one in 16.</summary>
+    static void SelfCheck(Checks c)
+    {
+        Ensure();
+        var t = new Town();
+        EngineGuards.Labels!.BuildNow(t.World, RadiusClasses.For(4));
+        EngineGuards.Memo!.Clear();
+        EngineGuards.Switch(false, false);
+        string noWay = Key(new NavQuery(t.World).FindPath(t.At(t.A[0]), t.At(t.D[0]), Human)), way = Key(new NavQuery(t.World).FindPath(t.At(t.A[0]), t.At(t.B[^1]), Human));
+        EngineGuards.Checking = true;
+        try
+        {
+            EngineGuards.Switch(true, true);
+            var before = EngineGuards.Counters;
+            int wrong = 0;
+            for (int i = 0; i < 64; i++)
+            {
+                if (Key(new NavQuery(t.World).FindPath(t.At(t.A[0]), t.At(t.D[0]), Human)) != noWay) wrong++;
+                if (Key(new NavQuery(t.World).FindPath(t.At(t.A[0]), t.At(t.B[^1]), Human)) != way) wrong++;
+            }
+            var k = EngineGuards.Counters;
+            c.That(wrong == 0, "every answer the game's own", wrong.ToString());
+            // Skips: 64 answers, 32 + 2 checked. The memo: the first search is stored, 63 answers, 32 + 1 checked.
+            c.That(k.Checked - before.Checked == 34 + 33 && k.Skipped - before.Skipped == 30 && k.MemoHits - before.MemoHits == 30, "the first 32 of each, then one in 16",
+                $"{k.Checked - before.Checked} {k.Skipped - before.Skipped} {k.MemoHits - before.MemoHits}");
+            c.That(EngineGuards.Running is (true, true) && k.Faults == before.Faults, "both guards still on");
+        }
+        finally
+        {
+            EngineGuards.Checking = false;
+            EngineGuards.Switch(false, false);
+        }
+    }
+
+    static NavQuery.Corridor? s_made;
+
+    static void MadeUp(ref NavQuery.Corridor? __result)
+    {
+        if (s_made is not null) __result = s_made;
+    }
+
+    /// <summary>The game's search made to answer otherwise (a patch before the guards' own postfix), as after a change the guards' proof no longer holds for.</summary>
+    static void SelfCheckWrong(Checks c)
+    {
+        var find = Targets.Method(Targets.Check(Targets.FindCorridor));
+        var other = new Harmony("tests.engine.madeup");
+        var made = typeof(EngineTests).GetMethod(nameof(MadeUp), BindingFlags.NonPublic | BindingFlags.Static)!;
+        other.Patch(find, postfix: new HarmonyMethod(made) { priority = Priority.High });
+        try
+        {
+            foreach (bool skip in new[] { true, false })
+            {
+                EngineGuards.ResetForTests();
+                Ensure();
+                var t = new Town();
+                EngineGuards.Labels!.BuildNow(t.World, RadiusClasses.For(4));
+                EngineGuards.Memo!.Clear();
+                EngineGuards.Switch(true, true);
+                PathResult Ask() => new NavQuery(t.World).FindPath(t.At(t.A[0]), t.At(skip ? t.D[0] : t.B[^1]), Human);
+                if (!skip) Ask();
+                EngineGuards.Checking = true;
+                var goal = t.At(t.A[3]);
+                s_made = new NavQuery.Corridor([new(0, t.A[0]), new(0, t.A[1])], t.At(t.A[0]), t.At(t.A[1]), 2);
+                var answer = Ask();
+                s_made = null;
+                c.That(answer.Found && Vector3.Distance(answer.Points[^1], t.At(t.A[1])) < 1, "the game's own answer is the one used", Key(answer));
+                c.That(EngineGuards.Running == (!skip, skip), $"only {(skip ? "skipping" : "the memo")} is off", EngineGuards.Running.ToString());
+                c.That((skip ? EngineGuards.Guard : EngineGuards.Remember).State == GuardState.Faulted, "for the session");
+                string? notice = Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember);
+                if (skip) Console.WriteLine("  notice (wrong answer): " + notice);
+                c.That(notice?.Contains(skip ? ": skip hopeless searches off: one of its answers" : ": remember repeated requests off: one of its answers") == true, "the notice says why", notice);
+            }
+        }
+        finally
+        {
+            s_made = null;
+            other.Unpatch(find, made);
+            EngineGuards.ResetForTests();
+            Ensure();
+        }
+    }
+
+    /// <summary>
+    /// The reader hook: which of the game's methods it takes when the reader list or a reader's code is not the known one. The methods it takes are
+    /// the ones that read the scratch by a member too small to hook, never the search's own steps.
+    /// </summary>
+    static void UnknownReader(Checks c)
+    {
+        var current = Targets.Current;
+        var next = Targets.Check(current.NextStart).Method;
+        // Every reader known on the version of the table; on another the new ones only.
+        var known = EngineGuards.UnknownReaders(current, next);
+        c.That(known.All(m => m.DeclaringType!.Name == "GateCodeFlood"), "no reader but the gate flood's is unknown", string.Join(", ", known.Select(m => m.Name)));
+        // No reader known: all are hooked.
+        var all = EngineGuards.UnknownReaders(current with { Readers = [] }, null).Select(m => m.Name).Order().ToList();
+        c.That(all.Contains("LongRoute") && all.Contains("TryPartialRoadStep") && all.Contains("NextStart") && all.Contains("AddSearched"), "all the readers", string.Join(", ", all));
+        c.That(!all.Contains("FindCorridor") && !all.Contains("Search") && !all.Contains("TryFindCorridor"), "never the search itself", string.Join(", ", all));
+        // One known reader's code changed: it is hooked.
+        var longRoute = current.All.First(s => s.Name == "LongRoute");
+        c.That(EngineGuards.UnknownReaders(GateTests.Reprinted(current, longRoute), next).Any(m => m.Name == "LongRoute"), "a known reader whose code changed");
+        EngineGuards.ResetForTests();
+        Ensure();
     }
 
     static void Installs(Checks c)
     {
         Ensure();
-        foreach (var check in EngineGuards.Checks) c.That(check.Ok, $"{check.Spec} as expected", check.Problem);
-        c.That(EngineGuards.Set is not null && EngineGuards.Checks.Count == EngineGuards.Set.All.Length, "every target of the set checked");
-        string game = Path.GetFileName(Environment.CurrentDirectory.TrimEnd('/')); // the tests run in the game version's folder
-        c.That(EngineGuards.Set?.Versions == (TargetsExpected(game) ?? EngineGuards.Set?.Versions), $"the set for this game ({game})",
-            EngineGuards.Set?.Versions);
-        foreach (var other in Targets.Sets.Where(x => x != EngineGuards.Set))
-            c.That(Targets.Checks(other).Any(x => !x.Ok), $"the set for {other.Versions} does not match this game");
+        c.That(EngineGuards.Set == Targets.Current && EngineGuards.Changed.Count == 0 && !EngineGuards.Checking, "the known code: nothing to check",
+            string.Join(", ", EngineGuards.Changed));
         c.That(EngineGuards.Guard.State == GuardState.Active && EngineGuards.Remember.State == GuardState.Active, "both active");
     }
 
@@ -571,7 +674,7 @@ static class EngineTests
 
     static readonly FieldInfo? s_scratch = typeof(NavQuery).GetField("s_searchScratch", BindingFlags.NonPublic | BindingFlags.Static);
 
-    /// <summary>A flag of this thread's search scratch (null: no scratch, or no such flag on this game version).</summary>
+    /// <summary>A flag of this thread's search scratch (null: no scratch).</summary>
     static bool? Flag(string name)
     {
         var scratch = s_scratch?.GetValue(null);
@@ -584,28 +687,23 @@ static class EngineTests
         scratch?.GetType().GetField(name)?.SetValue(scratch, value);
     }
 
-    /// <summary>NavQuery.LastSearchReachedRanges' answer as text (null before 0.45.0).</summary>
-    static string? Ranges() => typeof(NavQuery).GetMethod("LastSearchReachedRanges", BindingFlags.NonPublic | BindingFlags.Static) is { } m
-        ? string.Join(";", ((Array)m.Invoke(null, null)!).Cast<object>()) : null;
+    /// <summary>NavQuery.LastSearchReachedRanges' answer as text.</summary>
+    static string Ranges() => string.Join(";",
+        ((Array)typeof(NavQuery).GetMethod("LastSearchReachedRanges", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null)!).Cast<object>());
 
-    /// <summary>NavQuery.LastSearchExhaustive, the 0.46.1 reader (null before).</summary>
-    static bool? LastSearchExhaustive() =>
-        typeof(NavQuery).GetMethod("get_LastSearchExhaustive", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)?.Invoke(null, null) as bool?;
+    /// <summary>NavQuery.LastSearchExhaustive, what the road legs read.</summary>
+    static bool LastSearchExhaustive() =>
+        (bool)typeof(NavQuery).GetMethod("get_LastSearchExhaustive", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
 
     /// <summary>
-    /// From 0.41.0 (HitLimit) and 0.45.0 (key ranges, flags kept with the memo): after a skipped exact search, a remembered nearest-point search
-    /// (asked twice), a found path, and a remembered nearest-point search asked again on a thread that has no scratch yet, the flags and the
-    /// ranges the game reads are the ones its own search leaves. Before 0.41.0 the checks of what the version lacks are left out.
+    /// After a skipped exact search, a remembered nearest-point search (asked twice), a found path, and a remembered nearest-point search asked
+    /// again on a thread that has no scratch yet, the flags (kept with the memo) and the key ranges the game reads are the ones its own search leaves.
     /// </summary>
     static void FlagsAndRanges(Checks c)
     {
         Ensure();
         var t = new Town();
         EngineGuards.Labels!.BuildNow(t.World, RadiusClasses.For(4));
-        var set = EngineGuards.Set!;
-        bool hasHit = set.HitLimit, hasRanges = set.ReachedRanges is not null, hasReader = LastSearchExhaustive() is not null;
-        bool scratchHasHit = typeof(NavQuery).GetNestedType("SearchScratch", BindingFlags.NonPublic)?.GetField("HitLimit") is not null;
-        c.That(set.HitLimit == scratchHasHit, "the set knows whether the scratch has HitLimit", scratchHasHit.ToString());
 
         string Read(bool on, Action ask, int times, bool kept)
         {
@@ -614,10 +712,10 @@ static class EngineTests
             new NavQuery(t.World).FindPath(t.At(t.B[0]), t.At(t.B[1]), Human);
             Poke("HitLimit", true); // a stale flag from an older search at the limit
             for (int i = 0; i < times; i++) ask();
-            // Read straight after, as the game's readers do: the ranges (patched) first, then the flags (kept only where the set keeps them).
-            string ranges = Ranges() ?? "-";
+            // Read straight after, as the game's readers do: the ranges (patched) first, then the flags.
+            string ranges = Ranges();
             string flags = kept ? $"{Flag("Exhaustive")}/{Flag("HitLimit")}/{LastSearchExhaustive()}" : "-";
-            string hit = hasHit ? $"{Flag("HitLimit")}" : "-";
+            string hit = $"{Flag("HitLimit")}";
             EngineGuards.Switch(false, false);
             return $"ranges {ranges} | flags {flags} | hit after a skip {hit}";
         }
@@ -632,11 +730,11 @@ static class EngineTests
             ("found path", () => new NavQuery(t.World).FindPath(t.At(t.A[0]), t.At(t.E[2]), Human), 1, true),
         })
         {
-            // After a skipped search only HitLimit is compared raw (the game's readers run the search first); after a remembered or real one,
-            // where the set keeps the flags, the flags too.
-            var off = Read(false, ask, times, kept && set.KeepsFlags);
-            var on = Read(true, ask, times, kept && set.KeepsFlags);
-            c.That(off == on, $"{name}: the game's {(hasRanges ? "ranges and flags" : hasHit ? "HitLimit" : "scratch")}", $"{on} vs {off}");
+            // After a skipped search only HitLimit is compared raw (the game's readers run the search first); after a remembered or real one the
+            // flags too.
+            var off = Read(false, ask, times, kept);
+            var on = Read(true, ask, times, kept);
+            c.That(off == on, $"{name}: the game's ranges and flags", $"{on} vs {off}");
         }
 
         // The memo kept a nearest-point search on this thread; asked again on a thread with no scratch yet, the flags are still the game's.
@@ -649,19 +747,15 @@ static class EngineTests
             var thread = new Thread(() =>
             {
                 new NavQuery(t.World).FindPathToward(t.At(t.A[0]), t.At(t.D[0]), Human);
-                result = $"{Ranges() ?? "-"} | {Flag("Exhaustive")}/{Flag("HitLimit")}/{LastSearchExhaustive()}";
+                result = $"{Ranges()} | {Flag("Exhaustive")}/{Flag("HitLimit")}/{LastSearchExhaustive()}";
             });
             thread.Start();
             thread.Join();
             EngineGuards.Switch(false, false);
             return result;
         }
-        if (set.KeepsFlags)
-        {
-            string fo = Fresh(false), fn = Fresh(true);
-            c.That(fo == fn, "a remembered search on a thread with no scratch yet: the game's flags and ranges", $"{fn} vs {fo}");
-        }
-        c.That(!hasReader || set.KeepsFlags, "a version with LastSearchExhaustive keeps the flags in the memo");
+        string fo = Fresh(false), fn = Fresh(true);
+        c.That(fo == fn, "a remembered search on a thread with no scratch yet: the game's flags and ranges", $"{fn} vs {fo}");
         c.That(EngineGuards.Counters.Faults == 0, "no faults", EngineGuards.Counters.Faults.ToString());
     }
 
@@ -692,8 +786,8 @@ static class EngineTests
         var shown = new InForceTexts();
         Ui.EngineRows.Fill(shown, new EngineCounters(3, 300000, 2, 0, 0, 0, 0, 4, 400000, 3, 9, 0, 12, 5.5, 1.2, 0),
             (GuardState.Active, null), (GuardState.Refused, "x"));
-        c.That(shown.Skipped.StartsWith("3 searches") && shown.Engine == "skip hopeless searches active; remember repeated requests off: left out at "
-            + "start (see the log); 0 faults", "the rows' texts", shown.Engine);
+        c.That(shown.Skipped.StartsWith("3 searches") && shown.Engine == "skip hopeless searches active; remember repeated requests off: does not fit "
+            + "this MeitouClient (see the log); 0 faults", "the rows' texts", shown.Engine);
         c.That(Ui.EngineRows.Notice((GuardState.Active, null), (GuardState.Active, null)) is null
             && Ui.EngineRows.Notice((GuardState.Faulted, "3 faults"), (GuardState.Off, null))!.Contains("3 faults"), "the notice only for a guard not running");
     }

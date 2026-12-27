@@ -6,42 +6,35 @@ using MeitouPathfinding.Engine;
 namespace MeitouPathfinding.Tests;
 
 /// <summary>
-/// The version gate (2.1.1): the canonical fingerprint rejects every behaviour-changing change of a target's IL (the durable-gates report's
-/// mutation test, as a test), a changed reader list refuses the guards and the hazard layer, the notice names both versions and says what to do,
-/// the "Guards" row keeps both guards and the faults within its 300 characters, and the walker fixes' look-ups are recognised.
+/// The start check (2.3.0): the canonical fingerprint tells every behaviour-changing change of a target's IL (the durable-gates report's mutation
+/// test, as a test), the link check finds a missing member, the notice says what is off and that the rest runs on, and the walker fixes'
+/// look-ups are recognised.
 /// </summary>
 static class GateTests
 {
     public static readonly (string Name, Action<Checks> Run)[] All =
     [
-        ("gate: every behaviour-changing IL mutation of this version's targets is rejected (set D: 695 of 696)", Mutations),
-        ("gate: a changed reader list turns the guards and the hazard layer off", ReaderList),
-        ("gate: an unknown fingerprint turns the guards off; the notice names both versions, the row keeps every part", Notice),
+        ("gate: every behaviour-changing IL mutation of this version's targets is seen", Mutations),
+        ("gate: the link check: the hooks' members are all there, a missing one is named", LinkCheck),
+        ("gate: the Guards row keeps every part within its length", Row),
         ("gate: the fingerprint is the same for one method every time, and measured once", Stable),
-        ("gate: the walker fixes' look-ups are those of a checked version, and a changed one is named", WalkerCode),
+        ("gate: the walker fixes' look-ups are those of the checked version, and a changed one is named", WalkerCode),
     ];
 
     /// <summary>The set with <paramref name="target"/>'s fingerprint changed (as on a version whose method differs).</summary>
     internal static TargetSet Reprinted(TargetSet set, TargetSpec target) =>
         set with { Prints = new Dictionary<string, string>(set.Prints) { [target.ToString()] = "0000000000000000" } };
 
-    /// <summary>Whether <paramref name="notice"/> is the 2.1.1 unknown-version notice for <paramref name="what"/>: both versions, not checked,
-    /// nothing broken, an update needed, short.</summary>
-    internal static bool NamesBothVersions(string? notice, string what) =>
-        notice is not null && notice.StartsWith($"Pathfinding {typeof(PathfindingMod).Assembly.GetName().Version!.ToString(3)}: {what}, ")
-        && notice.Contains($"because MeitouClient {Gate.GameVersion} has not been checked") && notice.Contains("nothing is broken")
-        && notice.Contains("an updated MeitouPathfinding is needed to turn") && notice.Length <= 260;
-
-    /// <summary>The versions with the set the report's mutation test ran on (set D).</summary>
-    static bool SetD => EngineGuards.Set?.Versions == "0.46.1, 0.46.2, 0.47.1" || Targets.Resolve().Set?.Versions == "0.46.1, 0.46.2, 0.47.1";
+    /// <summary>Whether <paramref name="notice"/> says that <paramref name="what"/> does not fit this MeitouClient: both versions named, the rest runs on, short.</summary>
+    internal static bool DoesNotFit(string? notice, string what) =>
+        notice is not null && notice.StartsWith($"Pathfinding {typeof(PathfindingMod).Assembly.GetName().Version!.ToString(3)}: {what} off, ")
+        && notice.Contains($"because MeitouClient {Gate.GameVersion} no longer has something") && notice.Contains("the rest of the mod runs on")
+        && !notice.Contains("checked") && !notice.Contains("update") && notice.Length <= 300;
 
     static void Mutations(Checks c)
     {
-        var guards = Targets.Resolve().Set;
-        var hazard = HazardTargets.Resolve().Set;
-        c.That(guards is not null && hazard is not null, "this version has both sets");
-        if (guards is null || hazard is null) return;
-
+        var guards = Targets.Current;
+        var hazard = HazardTargets.Current;
         var specs = guards.All.Concat(hazard.All).DistinctBy(s => s.ToString()).ToList();
         int mutants = 0, rejected = 0, same = 0;
         foreach (var spec in specs)
@@ -65,79 +58,38 @@ static class GateTests
         }
         Console.WriteLine($"  mutations ({guards.Versions}): {specs.Count} targets, {mutants} mutants, {rejected} rejected, {same} let through changing no byte");
         c.That(mutants > 400 && rejected + same == mutants, $"{mutants} mutants of {specs.Count} targets: {rejected} rejected, {same} change no byte");
-        if (SetD) c.That(specs.Count == 35 && mutants == 696 && rejected == 695 && same == 1, "set D: 35 targets, 696 mutants, 695 rejected, 1 unchanged",
-            $"{specs.Count} targets, {mutants} mutants, {rejected} rejected, {same} unchanged");
     }
 
-    static void ReaderList(Checks c)
+    static void LinkCheck(Checks c)
     {
-        var current = Targets.Resolve().Set!;
-        var hazard = HazardTargets.Resolve().Set!;
-        c.That(Gate.ReadersDiffer(current.Readers) is null && current.Readers.Count > 20, "this version's reader list is its set's", current.Readers.Count.ToString());
-        // The set's list without its first line: the running game has a reader the set does not know; with an extra line: one is gone.
-        var added = current with { Readers = [.. current.Readers.Skip(1)] };
-        var gone = current with { Readers = [.. current.Readers, "Meitou.Simulation.Navigation.Gone.Reader() -> NavQuery.LastSearchReached"] };
-        foreach (var (what, set) in new[] { ("a new reader", added), ("a reader gone", gone) })
+        foreach (var (type, hooks) in new (Type, string[])[] { (typeof(EngineGuards), ["CorridorPrefix", "CorridorPostfix", "Hopeless"]), (typeof(HazardLayer), ["CorridorPrefix", "ScaleRelax"]),
+            (typeof(Walkers), ["PlacePrefix", "BlockedPrefix", "NoPathPostfix", "SlidePrefix"]) })
         {
-            var (resolved, _, problem) = Targets.Resolve([set]);
-            c.That(resolved is null && problem?.Contains("the methods that read the search scratch differ") == true, $"{what}: no set", problem);
-            var (h, _, hp) = HazardTargets.Resolve([hazard with { Readers = set.Readers }]);
-            c.That(h is null && hp?.Contains("read the search scratch") == true, $"{what}: no hazard set", hp);
-
-            var log = new List<string>();
-            EngineGuards.ResetForTests();
-            EngineGuards.Install(new Harmony("tests.gate.readers"), new EngineOptions(), log.Add, [set]);
-            c.That(EngineGuards.Guard.State == GuardState.Refused && EngineGuards.Remember.State == GuardState.Refused && EngineGuards.UnknownVersion
-                && !EngineGuards.Running.Guard && !EngineGuards.Running.Memo, $"{what}: both guards refused");
-            c.That(NamesBothVersions(Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember), "engine guards off"), $"{what}: the notice",
-                Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember));
-            c.That(log.Count(l => l.Contains("left out") && l.Contains("read the search scratch")) == 1, $"{what}: the log names the reader list",
-                string.Join(" / ", log));
+            foreach (string hook in hooks)
+                c.That(type.GetMethod(hook, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static) is not null, $"{type.Name}.{hook} is there to check");
+            string? missing = Gate.MissingFrom(type, hooks);
+            c.That(missing is null, $"{type.Name}: every member its hooks use is in this MeitouClient", missing);
         }
-        EngineGuards.ResetForTests();
     }
 
-    static void Notice(Checks c)
+    static void Row(Checks c)
     {
-        var current = Targets.Resolve().Set!;
-        var log = new List<string>();
-        EngineGuards.ResetForTests();
-        EngineGuards.Install(new Harmony("tests.gate.notice"), new EngineOptions(), log.Add, [Reprinted(current, current.Search)]);
-        string? notice = Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember);
-        Console.WriteLine("  notice (unknown version): " + notice);
-        c.That(NamesBothVersions(notice, "engine guards off") && !notice!.Contains("IL") && !notice.Contains("fingerprint"),
-            "names both versions, no IL detail", notice);
-        c.That(log.Single().Contains("fingerprint") && log.Single().Contains(current.Search.ToString()), "the detail is in the log", log.Single());
-
-        var shown = new InForceTexts();
-        Ui.EngineRows.Fill(shown, EngineGuards.Counters with { Faults = 0 }, EngineGuards.Guard, EngineGuards.Remember);
-        Console.WriteLine("  Guards row (unknown version): " + shown.Engine);
-        c.That(shown.Engine == "skip hopeless searches off: this MeitouClient version is not checked; remember repeated requests off: this MeitouClient "
-            + "version is not checked; 0 faults" && shown.Engine.Length <= 300, "the row: both guards and the faults, within 300", shown.Engine);
+        const string why = "one of its answers was not the game's own after a MeitouClient change";
         var faulted = new InForceTexts();
-        Ui.EngineRows.Fill(faulted, EngineGuards.Counters with { Faults = 3 }, (GuardState.Faulted, "3 faults, the last in CorridorPrefix: NullReferenceException"),
-            (GuardState.Faulted, "3 faults, the last in CorridorPrefix: NullReferenceException"));
-        c.That(faulted.Engine.Length <= 300 && faulted.Engine.EndsWith("; 3 faults"), "a faulted row keeps the faults too", faulted.Engine);
-
-        EngineGuards.ResetForTests();
-        EngineGuards.Install(new Harmony("tests.gate.notice"), new EngineOptions(), _ => { });
-        var known = new InForceTexts();
-        Ui.EngineRows.Fill(known, EngineGuards.Counters, EngineGuards.Guard, EngineGuards.Remember);
-        Console.WriteLine("  Guards row (known version): " + known.Engine);
-        c.That(Ui.EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember) is null && !EngineGuards.UnknownVersion
-            && known.Engine.StartsWith("skip hopeless searches active; remember repeated requests active; "), "a known version: no notice, both active",
-            known.Engine);
+        Ui.EngineRows.Fill(faulted, EngineGuards.Counters with { Faults = 3, Checked = 1234 }, (GuardState.Faulted, why), (GuardState.Faulted, why));
+        c.That(faulted.Engine.Length <= 300 && faulted.Engine.EndsWith("; 3 faults; 1,234 answers checked"), "both turned off: the faults and checks too", faulted.Engine);
+        Console.WriteLine("  Guards row: " + faulted.Engine);
     }
 
     static void Stable(Checks c)
     {
-        var spec = Targets.Resolve().Set!.FindCorridor;
+        var spec = Targets.FindCorridor;
         var m = Targets.Check(spec).Method!;
         string a = Gate.Fingerprint(m), b = Gate.Fingerprint(m.GetMethodBody()!.GetILAsByteArray(), m);
         c.That(a == b && a.Length == 16, "the same from the cache and from the bytes", $"{a} / {b}");
         c.That(Gate.Fingerprint([0xFE], m).StartsWith("unreadable"), "cut-off IL is unreadable, never a match");
         c.That(Gate.Readers.Count > 20 && ReferenceEquals(Gate.Readers, Gate.Readers), "the reader list is read once");
-        c.That(Gate.Cost().StartsWith("version gate: ") && Gate.Cost().Contains(" ms"), "the cost is reported", Gate.Cost());
+        c.That(Gate.Cost().StartsWith("start check: ") && Gate.Cost().Contains(" ms"), "the cost is reported", Gate.Cost());
         Console.WriteLine("  " + Gate.Cost());
     }
 
@@ -147,10 +99,10 @@ static class GateTests
         var looked = Walkers.LookedUp;
         c.That(looked.Count == 15 && looked.Values.All(v => v.Length == 16), "15 look-ups, each fingerprinted", string.Join(", ", looked.Keys));
         string match = Walkers.CodeMatch(looked);
-        c.That(match.StartsWith("the 15 methods they look up are as on the checked MeitouClient "), "recognised", match);
+        c.That(match.StartsWith("the 15 methods they look up are as on MeitouClient "), "recognised", match);
         var changed = new Dictionary<string, string>(looked) { ["MovementSystem.TakePath"] = "0000000000000000" };
         string other = Walkers.CodeMatch(changed);
-        c.That(other.StartsWith("1 of the 15 methods they look up differ") && other.Contains("MovementSystem.TakePath") && other.EndsWith("the fixes run as installed"),
+        c.That(other.StartsWith("1 of the 15 methods they look up changed") && other.Contains("MovementSystem.TakePath") && other.EndsWith("the fixes run as installed"),
             "a changed one is named, the fixes stay", other);
     }
 }

@@ -315,109 +315,53 @@ sealed class PolygonTable
 }
 
 /// <summary>
-/// The hazard layer's targets on one line of MeitouClient versions: the methods it patches and the anchors it reads, each with its canonical
-/// fingerprint (2.1.1; up to 2.1.0 the IL size), and the game's reader list. A set is used only when every one is found exactly as specified;
-/// otherwise the layer stays off for the session, with a notice.
+/// The hazard layer's targets: the methods it patches and the anchors it reads, with the fingerprints of the MeitouClient version they were read
+/// on. Since 2.3.0 each is found by name and by what the layer needs of it; changed code only fills the log line. TryCross, LongRoute and the
+/// road walks may be gone (the layer then leaves their part out).
 /// </summary>
 public sealed record HazardTargetSet(string Versions, TargetSpec Expand, TargetSpec Relax, TargetSpec TryCross, TargetSpec FindCorridor, TargetSpec Search,
-    TargetSpec Answer, TargetSpec LongRoute, TargetSpec Exact, TargetSpec[] Roads, TargetSpec[] Anchors, bool HitLimit)
+    TargetSpec Answer, TargetSpec LongRoute, TargetSpec Exact, TargetSpec[] Roads, TargetSpec[] Anchors)
 {
-    /// <summary>Each target's canonical fingerprint on the versions of this set, by <see cref="TargetSpec.ToString"/> (2.1.1).</summary>
+    /// <summary>Each target's canonical fingerprint on the set's version, by <see cref="TargetSpec.ToString"/> (2.1.1).</summary>
     public IReadOnlyDictionary<string, string> Prints { get; init; } = new Dictionary<string, string>();
-
-    /// <summary>The game's reader list on the versions of this set (<see cref="Gate.Readers"/>, 2.1.1).</summary>
-    public IReadOnlyList<string> Readers { get; init; } = [];
 
     /// <summary>Every target: the patched ones and the anchors.</summary>
     public IEnumerable<TargetSpec> All => [Expand, Relax, TryCross, FindCorridor, Search, Answer, LongRoute, Exact, .. Roads, .. Anchors];
 }
 
-/// <summary>The hazard layer's target sets (IL sizes from PathfindingLab results/hazard-210-measure-report.md section 1, re-read per version;
-/// fingerprints and reader lists from PathfindingLab Lab211 "prints", 2.1.1).</summary>
+/// <summary>The hazard layer's targets (fingerprints: <see cref="KnownPrints"/>).</summary>
 public static class HazardTargets
 {
     const string Query = "Meitou.Simulation.Navigation.NavQuery";
     const string Walk = "Meitou.Simulation.Navigation.NavmeshWalkability";
     const string Paths = "Meitou.Simulation.Movement.PathService";
 
-    static TargetSpec Expand(int il) => new(Query, "Expand", ["CorridorSearch&", "Node", "ZoneNavMesh", "Int32"], il, true);
-    static readonly TargetSpec Relax = new(Query, "Relax", ["CorridorSearch&", "Node", "ZoneNavMesh", "Int32", "NavRef", "Single"], 473, true);
-    static readonly TargetSpec TryCross = new(Query, "TryCross", ["NavRef", "NavRef", "NavAgent", "Vector3", "Vector3&", "Single&"], 167, true);
-    static TargetSpec Answer(int il) => new(Paths, "Answer", ["PathRequest"], il, true);
-
-    /// <summary>The cost functions the transpilers read around (not patched): Factor's and TravelFactor's code is what the layer multiplies.</summary>
-    static readonly TargetSpec[] Costs =
-    [
-        new(Query, "Factor", ["Byte", "NavAgent"], 33, false),
-        new(Query, "TravelFactor", ["NavRef", "NavAgent"], 38, false),
-        new(Query, "FindPathToward", ["Vector3", "Vector3", "NavAgent"], 107, false),
-    ];
-
-    static readonly TargetSpec[] Roads038 =
-    [
-        new(Walk, "ContinueRoad", ["Vector3", "Vector3", "RoadWaypoint[]", "Int32", "RoadExitProof", "NavAgent"], 550, true),
-        new(Walk, "WalkRoadWaypoints", ["NavWorld&", "Vector3", "Vector3", "RoadWaypoint[]", "Int32", "NavAgent", "Boolean", "Boolean", "Int32",
-            "RoadExitProof"], 1303, true),
-    ];
-
-    static TargetSpec LongRoute6(int il) => new(Walk, "LongRoute", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Boolean", "List`1"], il, true);
-    static readonly TargetSpec Exact038 = new(Walk, "Exact", ["NavQuery", "Vector3", "Vector3", "NavAgent", "Boolean"], 254, true);
-
-    public static readonly HazardTargetSet Before038 = new("0.33.0-0.37.0", Expand(253), Relax, TryCross, Targets.FindCorridor, Targets.Search, Answer(229),
-        new(Walk, "LongRoute", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Boolean"], 670, true),
-        new(Walk, "Exact", ["NavWorld", "Vector3", "Vector3", "NavAgent"], 216, true), [], Costs, false)
+    /// <summary>
+    /// The layer's targets, with the code of MeitouClient <see cref="KnownPrints.Version"/>. The anchors are the cost
+    /// functions the transpilers read around (not patched): Factor's and TravelFactor's code is what the layer multiplies.
+    /// </summary>
+    public static readonly HazardTargetSet Current = new(KnownPrints.Version,
+        new(Query, "Expand", ["CorridorSearch&", "Int32", "ZoneNavMesh", "Int32"], 165, true),
+        new(Query, "Relax", ["CorridorSearch&", "Int32", "ZoneNavMesh", "Int32", "NavRef", "Single"], 493, true),
+        new(Query, "TryCross", ["NavRef", "NavRef", "NavAgent", "Vector3", "Vector3&", "Single&"], 167, true),
+        Targets.FindCorridor, Targets.Search,
+        new(Paths, "Answer", ["PathRequest"], 479, true),
+        new(Walk, "LongRoute", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Boolean", "List`1"], 453, true),
+        new(Walk, "Exact", ["NavQuery", "Vector3", "Vector3", "NavAgent", "Boolean"], 254, true),
+        [
+            new(Walk, "ContinueRoad", ["Vector3", "Vector3", "RoadWaypoint[]", "Int32", "RoadExitProof", "NavAgent"], 550, true),
+            new(Walk, "WalkRoadWaypoints", ["NavWorld&", "Vector3", "Vector3", "RoadWaypoint[]", "Int32", "NavAgent", "Boolean", "Boolean", "Int32",
+                "RoadExitProof"], 1303, true),
+        ],
+        [
+            new(Query, "Factor", ["Byte", "NavAgent"], 33, false),
+            new(Query, "TravelFactor", ["NavRef", "NavAgent"], 38, false),
+            new(Query, "FindPathToward", ["Vector3", "Vector3", "NavAgent"], 107, false),
+            new(Walk, "Exact", ["NavWorld", "Vector3", "Vector3", "NavAgent"], 24, false),
+        ])
     {
-        Prints = KnownPrints.HazardBefore038,
-        Readers = KnownPrints.ReadersBefore038,
+        Prints = KnownPrints.Hazard,
     };
-
-    public static readonly HazardTargetSet From038 = new("0.38.1, 0.40.0", Expand(253), Relax, TryCross, Targets.FindCorridor, Targets.Search, Answer(432),
-        LongRoute6(582), Exact038, Roads038, [.. Costs, new(Walk, "Exact", ["NavWorld", "Vector3", "Vector3", "NavAgent"], 24, false)], false)
-    {
-        Prints = KnownPrints.Hazard038,
-        Readers = KnownPrints.Readers038,
-    };
-
-    public static readonly HazardTargetSet From041 = From038 with
-    {
-        Versions = "0.41.0, 0.42.0", FindCorridor = Targets.FindCorridor041, HitLimit = true, Prints = KnownPrints.Hazard041, Readers = KnownPrints.Readers038,
-    };
-
-    public static readonly HazardTargetSet From045 = From041 with
-    {
-        Versions = "0.45.0", Expand = Expand(155), Prints = KnownPrints.Hazard045, Readers = KnownPrints.Readers045,
-    };
-
-    public static readonly HazardTargetSet From046 = From045 with
-    {
-        Versions = "0.46.1, 0.46.2, 0.47.1", Answer = Answer(479), LongRoute = LongRoute6(453), Prints = KnownPrints.Hazard046, Readers = KnownPrints.Readers046,
-    };
-
-    /// <summary>Every set, newest first.</summary>
-    public static readonly HazardTargetSet[] Sets = [From046, From045, From041, From038, Before038];
-
-    /// <summary>The first set whose every target checks out, with its checks; otherwise null and why (the closest set's first difference).</summary>
-    public static (HazardTargetSet? Set, IReadOnlyList<TargetCheck> Checks, string? Problem) Resolve(IReadOnlyList<HazardTargetSet>? sets = null)
-    {
-        sets ??= Sets;
-        List<TargetCheck>? best = null;
-        HazardTargetSet? bestSet = null;
-        string? bestReaders = null;
-        foreach (var set in sets)
-        {
-            var checks = Checks(set);
-            string? readers = Gate.ReadersDiffer(set.Readers);
-            if (checks.All(c => c.Ok) && readers is null) return (set, checks, null);
-            if (best is null || Targets.Bad(checks, readers) < Targets.Bad(best, bestReaders)) (best, bestSet, bestReaders) = (checks, set, readers);
-        }
-        if (best is null) return (null, [], "no target set");
-        return (null, best, $"{Targets.First(best, bestReaders)} (closest: the set for {bestSet!.Versions}; {Targets.Bad(best, bestReaders)} of "
-            + $"{best.Count + 1} checks differ)");
-    }
-
-    /// <summary>The checks of every target of <paramref name="set"/> against its fingerprints.</summary>
-    public static List<TargetCheck> Checks(HazardTargetSet set) =>
-        [.. set.All.Select(s => Targets.Check(s, set.Prints.GetValueOrDefault(s.ToString()) ?? "none"))];
 }
 
 /// <summary>The hazard layer's counters (this session, every world).</summary>
@@ -452,27 +396,28 @@ public static class HazardLayer
     static GuardState s_state = GuardState.Off;
     static string? s_why;
     static Action<string> s_log = _ => { };
-    static Access? s_access;
+    static Func<object, int>? s_iterationsOf;
+    static int s_maxIterations = 100_000;
     static MethodInfo? s_exact, s_expand, s_relax, s_cross;
     static int s_faultLogged;
 
     /// <summary>The target set in use, or null.</summary>
     public static HazardTargetSet? Set { get; private set; }
 
-    /// <summary>The checks made at install.</summary>
-    public static IReadOnlyList<TargetCheck> Checks { get; private set; } = [];
+    /// <summary>The targets whose code is not the known one (their names; the log's).</summary>
+    public static IReadOnlyList<string> Changed { get; private set; } = [];
 
-    /// <summary>The layer's state: Active (installed, follows the world's tuning), Refused (unknown version), Faulted (3 faults), Off.</summary>
+    /// <summary>The layer's state: Active (installed, follows the world's tuning), Refused (something it needs is gone or no longer fits), Faulted (3 faults), Off.</summary>
     public static (GuardState State, string? Why) State => (s_state, s_why);
-
-    /// <summary>Whether the layer was refused at start because no known set matches this MeitouClient version (2.1.1: the notice's case).</summary>
-    public static bool UnknownVersion { get; private set; }
 
     /// <summary>Whether the layer runs (installed and not faulted).</summary>
     public static bool Running => s_on;
 
-    /// <summary>The iteration limit of the running game's search (100,000).</summary>
-    public static int MaxIterations => s_access?.MaxIterations ?? 100_000;
+    /// <summary>
+    /// The iteration limit of the running game's search (100,000). 0 when the game no longer tells it, or a search's iterations: every touched
+    /// search then counts as cut short, so a goal not found is always asked again at the game's own costs.
+    /// </summary>
+    public static int MaxIterations => s_maxIterations;
 
     /// <summary>
     /// The lab's context for searches asked outside PathService.Answer (the identity and thread proofs ask the navmesh directly); null in the
@@ -526,7 +471,6 @@ public static class HazardLayer
     {
         if (Set is not null) return;
         s_installed = false;
-        UnknownVersion = false;
         (s_state, s_why) = (GuardState.Off, null);
     }
 
@@ -568,58 +512,96 @@ public static class HazardLayer
     // ---- install ----
 
     /// <summary>
-    /// Installs the layer's patches for the session when the running MeitouClient's methods are exactly those of one of <paramref name="sets"/>;
-    /// otherwise patches nothing and the layer stays off (a notice in the log and on the settings page). Each patch does nothing until a world's
-    /// tuning publishes a snapshot that switches the layer on.
+    /// Finds what the layer needs on the running MeitouClient and installs its patches for the session, whatever the version (2.3.0); when
+    /// something it cannot do without is gone or no longer fits, the layer stays off (a notice, and why in the log). Each patch does nothing until
+    /// a world's tuning publishes a snapshot that switches the layer on. <paramref name="set"/>: the targets (tests pass changed ones).
     /// </summary>
-    public static void Install(Harmony harmony, Action<string>? log = null, IReadOnlyList<HazardTargetSet>? sets = null)
+    public static void Install(Harmony harmony, Action<string>? log = null, HazardTargetSet? set = null)
     {
         if (log is not null) s_log = log;
         if (s_installed) return;
         s_installed = true;
-
-        var (set, checks, problem) = HazardTargets.Resolve(sets);
-        Checks = checks;
-        if (set is null)
-        {
-            UnknownVersion = true;
-            Refuse($"{problem} (this MeitouClient version's search differs from the ones the layer was proven on)");
-            return;
-        }
-        MethodInfo Of(TargetSpec s) => Targets.Method(checks.First(c => c.Spec == s));
-        var (access, why) = Access.Build(Of(set.FindCorridor), Of(set.Search), set.HitLimit);
-        if (access is null)
-        {
-            Refuse(why!);
-            return;
-        }
-        s_access = access;
-        s_exact = Of(set.Exact);
-        (s_expand, s_relax, s_cross) = (Of(set.Expand), Of(set.Relax), Of(set.TryCross));
         try
         {
-            harmony.Patch(Of(set.Expand), transpiler: Hook(nameof(ExpandTranspiler)));
-            harmony.Patch(Of(set.Relax), transpiler: Hook(nameof(RelaxTranspiler)));
-            harmony.Patch(Of(set.TryCross), transpiler: Hook(nameof(CrossTranspiler)));
-            harmony.Patch(Of(set.FindCorridor), prefix: Hook(nameof(CorridorPrefix), Priority.First + 100), postfix: Hook(nameof(CorridorPostfix), Priority.Normal));
-            harmony.Patch(Of(set.Search), postfix: Hook(nameof(SearchPostfix), Priority.Normal));
-            harmony.Patch(Of(set.Answer), prefix: Hook(nameof(AnswerPrefix)), finalizer: Hook(nameof(AnswerFinalizer)));
-            foreach (var road in new[] { set.LongRoute }.Concat(set.Roads))
-                harmony.Patch(Of(road), prefix: Hook(nameof(LongPrefix)), finalizer: Hook(nameof(LongFinalizer)));
-            harmony.Patch(s_exact, prefix: Hook(nameof(ExactPrefix)), postfix: Hook(nameof(ExactPostfix), Priority.Low));
+            if (Prepare(harmony, set ?? HazardTargets.Current) is { } problem) Refuse(problem);
         }
         catch (Exception e)
         {
             // Patches already made stay, but with the layer off each one gives the game's value (no search has a hazard state).
             Refuse($"a patch failed: {e.GetType().Name}: {e.Message}");
-            return;
         }
+    }
+
+    static string? Prepare(Harmony harmony, HazardTargetSet set)
+    {
+        if (Gate.MissingFrom(typeof(HazardLayer), [.. Hooks]) is { } gone) return gone;
+
+        var corridor = Targets.Check(set.FindCorridor);
+        var expand = Targets.Find(set.Expand, m => MeshArg(m) >= 0);
+        var relax = Targets.Find(set.Relax, m => !m.IsStatic && m.GetParameters().Count(p => p.ParameterType == typeof(NavRef)) == 1);
+        var answer = Targets.Find(set.Answer, m => Targets.IndexOf(m, typeof(PathRequest)) >= 0);
+        var exact = Targets.Find(set.Exact, m => m.ReturnType == typeof(PathResult) && Targets.IndexOf(m, typeof(NavQuery)) >= 0);
+        if (new[] { corridor, expand, relax, answer, exact }.FirstOrDefault(t => !t.Ok) is { } bad) return bad.Problem;
+        if (Costs(expand.Method!, "Factor") is { } noExpand) return noExpand;
+        if (Costs(relax.Method!, "Factor") is { } noRelax) return noRelax;
+
+        // Without these the layer still works: a short cut across two polygons then costs what the game says, a search whose iterations are not
+        // told counts as cut short (MaxIterations), and the long routes' legs count the hazards too.
+        var left = new List<string>();
+        var search = Targets.Find(set.Search, m => Access.IterationsOf(m) is not null);
+        var cross = Targets.Find(set.TryCross, m => !m.IsStatic && m.GetParameters().Count(p => p.ParameterType == typeof(NavRef)) == 2);
+        if (!search.Ok) left.Add(search.Problem!);
+        string? noCross = cross.Problem ?? Costs(cross.Method!, "TravelFactor");
+        if (noCross is not null) left.Add(noCross);
+        var roads = new List<MethodBase>();
+        foreach (var road in new[] { set.LongRoute }.Concat(set.Roads))
+        {
+            var found = Targets.Find(road, _ => true);
+            if (found.Ok) roads.Add(found.Method!);
+            else left.Add(found.Problem!);
+        }
+
+        s_iterationsOf = search.Ok ? Access.IterationsOf(Targets.Method(search)) : null;
+        s_maxIterations = s_iterationsOf is null ? 0 : Access.Number("MaxIterations") ?? 0;
+        s_exact = Targets.Method(exact);
+        (s_expand, s_relax, s_cross) = (Targets.Method(expand), Targets.Method(relax), noCross is null ? Targets.Method(cross) : null);
+        harmony.Patch(s_expand, transpiler: Hook(nameof(ExpandTranspiler)));
+        harmony.Patch(s_relax, transpiler: Hook(nameof(RelaxTranspiler)));
+        if (s_cross is not null) harmony.Patch(s_cross, transpiler: Hook(nameof(CrossTranspiler)));
+        harmony.Patch(corridor.Method, prefix: Hook(nameof(CorridorPrefix), Priority.First + 100), postfix: Hook(nameof(CorridorPostfix), Priority.Normal));
+        if (search.Ok) harmony.Patch(search.Method, postfix: Hook(nameof(SearchPostfix), Priority.Normal));
+        harmony.Patch(answer.Method, prefix: Hook(nameof(AnswerPrefix)), finalizer: Hook(nameof(AnswerFinalizer)));
+        foreach (var road in roads) harmony.Patch(road, prefix: Hook(nameof(LongPrefix)), finalizer: Hook(nameof(LongFinalizer)));
+        harmony.Patch(s_exact, prefix: Hook(nameof(ExactPrefix)), postfix: Hook(nameof(ExactPostfix), Priority.Low));
+
         Set = set;
+        Changed = Targets.Changed(set.All, set.Prints);
         (s_state, s_why) = (GuardState.Active, null);
         s_on = true;
-        s_log($"hazard layer: installed (target set for MeitouClient {set.Versions}: {checks.Count} targets checked, {checks.Count(c => c.Spec.Patched)} patched); "
-            + "it acts when the world's hazard tuning switches it on.");
+        s_log($"hazard layer: installed ({Targets.Say(Changed)}{(Changed.Count > 0 ? ", the layer stays on" : "")}"
+            + $"{(left.Count > 0 ? "; done without: " + string.Join(", ", left) : "")}); it acts when the world's hazard tuning switches it on.");
+        return null;
     }
+
+    /// <summary>Every hook, for the link check.</summary>
+    static readonly string[] Hooks =
+    [
+        nameof(AnswerPrefix), nameof(AnswerFinalizer), nameof(LongPrefix), nameof(LongFinalizer), nameof(CorridorPrefix), nameof(SearchPostfix),
+        nameof(CorridorPostfix), nameof(ExactPrefix), nameof(ExactPostfix), nameof(ScaleExpand), nameof(ScaleRelax), nameof(ScaleCross),
+    ];
+
+    /// <summary>Expand's mesh parameter, when the polygon (an int) comes right after it; or -1.</summary>
+    static int MeshArg(MethodBase m) =>
+        Targets.IndexOf(m, typeof(ZoneNavMesh)) is >= 0 and var i && m.GetParameters() is var p && i + 1 < p.Length && p[i + 1].ParameterType == typeof(int) ? i : -1;
+
+    /// <summary>Null when <paramref name="m"/> asks NavQuery.<paramref name="factor"/> for a cost exactly once, else what is wrong.</summary>
+    static string? Costs(MethodBase m, string factor) =>
+        PatchProcessor.GetOriginalInstructions(m).Count(c => Asks(c, factor)) is var n and not 1
+            ? $"{m.DeclaringType?.Name}.{m.Name} asks for the ground's cost {n} times, not once" : null;
+
+    static bool Asks(CodeInstruction c, string factor) =>
+        (c.opcode == OpCodes.Call || c.opcode == OpCodes.Callvirt) && c.operand is MethodInfo f && f.DeclaringType == typeof(NavQuery) && f.Name == factor
+        && f.ReturnType == typeof(float);
 
     static HarmonyMethod Hook(string name, int priority = Priority.Normal) =>
         new(typeof(HazardLayer).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!) { priority = priority };
@@ -671,7 +653,7 @@ public static class HazardLayer
 
     // ---- the request context ----
 
-    static void AnswerPrefix(PathService __instance, PathRequest __0, MethodBase __originalMethod)
+    static void AnswerPrefix(PathService __instance, object[] __args, MethodBase __originalMethod)
     {
         Ran(__originalMethod, nameof(AnswerPrefix));
         t_context = null;
@@ -680,8 +662,9 @@ public static class HazardLayer
         try
         {
             if (!s_worlds.TryGetValue(__instance, out var h) || h.Snapshot is not { Settings.On: true } s) return;
+            var request = __args.OfType<PathRequest>().First();
             Interlocked.Increment(ref s_requests);
-            t_context = ContextFor(s, __0.Character, __0.From, __0.To, count: true);
+            t_context = ContextFor(s, request.Character, request.From, request.To, count: true);
             if (t_context is not null) Interlocked.Increment(ref s_withContext);
         }
         catch (Exception e)
@@ -790,10 +773,10 @@ public static class HazardLayer
     static void SearchPostfix(object __result, MethodBase __originalMethod)
     {
         Ran(__originalMethod, nameof(SearchPostfix));
-        if (t_search is null || s_access is not { } a) return;
+        if (t_search is null || s_iterationsOf is not { } read) return;
         try
         {
-            t_iterations = a.Iterations(__result);
+            t_iterations = read(__result);
         }
         catch (Exception e)
         {
@@ -818,7 +801,7 @@ public static class HazardLayer
                 iterations = hit.Iterations;
                 Interlocked.Increment(ref s_memoKeyed);
             }
-            if (iterations > MaxIterations)
+            if (iterations > MaxIterations || MaxIterations == 0)
             {
                 t_exactCut = true;
                 Interlocked.Increment(ref s_limitCuts);
@@ -936,29 +919,32 @@ public static class HazardLayer
 
     // ---- transpilers: exactly one call each, else the patch fails and the layer is refused ----
 
-    static IEnumerable<CodeInstruction> ExpandTranspiler(IEnumerable<CodeInstruction> code) =>
-        After(code, AccessTools.Method(typeof(NavQuery), "Factor"), "Expand",
-            [new(OpCodes.Ldarg_3), new(OpCodes.Ldarg_S, (byte)4), CodeInstruction.Call(typeof(HazardLayer), nameof(ScaleExpand))]);
+    static IEnumerable<CodeInstruction> ExpandTranspiler(IEnumerable<CodeInstruction> code, MethodBase original)
+    {
+        int mesh = MeshArg(original) + (original.IsStatic ? 0 : 1);
+        return After(code, "Factor", "Expand",
+            [CodeInstruction.LoadArgument(mesh), CodeInstruction.LoadArgument(mesh + 1), CodeInstruction.Call(typeof(HazardLayer), nameof(ScaleExpand))]);
+    }
 
-    static IEnumerable<CodeInstruction> RelaxTranspiler(IEnumerable<CodeInstruction> code) =>
-        After(code, AccessTools.Method(typeof(NavQuery), "Factor"), "Relax",
-            [new(OpCodes.Ldarg_0), new(OpCodes.Ldarg_S, (byte)5), CodeInstruction.Call(typeof(HazardLayer), nameof(ScaleRelax))]);
+    static IEnumerable<CodeInstruction> RelaxTranspiler(IEnumerable<CodeInstruction> code, MethodBase original) =>
+        After(code, "Factor", "Relax",
+            [CodeInstruction.LoadArgument(0), CodeInstruction.LoadArgument(Targets.IndexOf(original, typeof(NavRef)) + 1), CodeInstruction.Call(typeof(HazardLayer), nameof(ScaleRelax))]);
 
-    static IEnumerable<CodeInstruction> CrossTranspiler(IEnumerable<CodeInstruction> code) =>
-        After(code, AccessTools.Method(typeof(NavQuery), "TravelFactor"), "TryCross",
-            [new(OpCodes.Ldarg_0), new(OpCodes.Ldarg_1), CodeInstruction.Call(typeof(HazardLayer), nameof(ScaleCross))]);
+    static IEnumerable<CodeInstruction> CrossTranspiler(IEnumerable<CodeInstruction> code, MethodBase original) =>
+        After(code, "TravelFactor", "TryCross",
+            [CodeInstruction.LoadArgument(0), CodeInstruction.LoadArgument(Targets.IndexOf(original, typeof(NavRef)) + 1), CodeInstruction.Call(typeof(HazardLayer), nameof(ScaleCross))]);
 
-    static IEnumerable<CodeInstruction> After(IEnumerable<CodeInstruction> code, MethodInfo target, string where, CodeInstruction[] add)
+    static IEnumerable<CodeInstruction> After(IEnumerable<CodeInstruction> code, string factor, string where, CodeInstruction[] add)
     {
         var list = code.ToList();
         int at = -1, found = 0;
         for (int i = 0; i < list.Count; i++)
-            if (list[i].Calls(target))
+            if (Asks(list[i], factor))
             {
                 found++;
                 at = i;
             }
-        if (found != 1) throw new InvalidOperationException($"{where}: {found} calls to {target.Name}, expected exactly 1");
+        if (found != 1) throw new InvalidOperationException($"{where}: {found} calls to {factor}, expected exactly 1");
         list.InsertRange(at + 1, add);
         return list;
     }

@@ -8,7 +8,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>MeitouPathfinding</AssemblyName>
     <RootNamespace>MeitouPathfinding</RootNamespace>
-    <Version>2.1.1</Version>
+    <Version>2.3.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -29,7 +29,7 @@
   <!-- Default: the release's reference package from nuget.org (MeitouClient, Meitou.Simulation, Meitou.Core, Meitou.Data and 0Harmony, all
        Private="false" through the package's build targets). -->
   <ItemGroup Condition="'$(MeitouGameDir)' == ''">
-    <PackageReference Include="Meitou.References" Version="0.33.0" />
+    <PackageReference Include="Meitou.References" Version="0.49.1" />
   </ItemGroup>
 
   <!-- Alternative: build against an installed MeitouClient release folder, e.g. dotnet build -c Release -p:MeitouGameDir=/path/to/MeitouClient -->

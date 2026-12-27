@@ -16,9 +16,9 @@ public enum GuardState
     Off,
     /// <summary>Installed and running.</summary>
     Active,
-    /// <summary>Left out at start: a target differs on this MeitouClient version, or a patch failed.</summary>
+    /// <summary>Left out at start: something it hooks into is gone or no longer fits, or a patch failed.</summary>
     Refused,
-    /// <summary>Turned off while running after repeated faults.</summary>
+    /// <summary>Turned off while running, after repeated faults or an answer that was not the game's own.</summary>
     Faulted,
 }
 
@@ -26,7 +26,11 @@ public enum GuardState
 public readonly record struct EngineCounters(
     long Skipped, long SkippedPolygons, long SkippedAtLimit, long NotReady, long KeptSameRegion, long KeptSqueeze, long Materialized,
     long MemoHits, long MemoPolygons, long MemoAtLimit, long MemoStored, long Faults, long ZonesLabelled, double LabelMs, double JoinMs,
-    long LabelBytes);
+    long LabelBytes)
+{
+    /// <summary>Answers checked against the game's own search (2.3.0; none while the game's search code is the known one).</summary>
+    public long Checked { get; init; }
+}
 
 /// <summary>
 /// MeitouPathfinding's engine guards: Harmony patches on MeitouClient's navmesh search (NavQuery's private FindCorridor, every A* search) that
@@ -40,39 +44,57 @@ public readonly record struct EngineCounters(
 /// </list>
 /// A skipped or remembered search leaves the thread's search scratch as an older search left it, where the real one would have left its own. The
 /// game reads that scratch in two places: the off-mesh start tries (NavmeshWalkability.NextStart, the failed search's region), where the
-/// skipped search is run for real first and nothing is skipped inside; and the ground after a nearest-point search (LastSearchReached), which a
+/// skipped search is run for real first and nothing is skipped inside; and the ground after a nearest-point search (LastSearchReachedRanges), which a
 /// remembered nearest-point search answers from the ground it remembered, and which runs the skipped search otherwise. So the scratch is as the
 /// game's own wherever it is read. The search counters (NavQuery.Stats) count only what ran.
-/// <para>From MeitouClient 0.41.0 the scratch also has a HitLimit flag (a failed search stopped at the iteration limit), cleared here wherever
-/// Exhaustive is. From 0.45.0 the nearest-point ground is read as key ranges (LastSearchReachedRanges), answered like LastSearchReached; and the
-/// memo keeps the flags a search left and gives them back with its answer, since from 0.46.1 LongRoute and TryPartialRoadStep read Exhaustive
-/// right after a nearest-point search that found a path (such a search is never skipped, only remembered).</para>
+/// <para>The scratch also has a HitLimit flag (a failed search stopped at the iteration limit), cleared here wherever Exhaustive is. The memo
+/// keeps the flags a search left and gives them back with its answer, since LongRoute and TryPartialRoadStep read Exhaustive right after a
+/// nearest-point search that found a path (such a search is never skipped, only remembered).</para>
+/// <para>2.3.0: a new MeitouClient version or changed code in the search turns nothing off. Each guard is left out only when something it needs is
+/// gone or no longer fits (<see cref="Install"/>). When the search's code changed, the guards check themselves instead: the first
+/// <see cref="CheckFirst"/> searches each would have skipped or answered, then one in <see cref="CheckEvery"/>, run for real and are compared
+/// (the game gets its own answer); one wrong answer turns that guard off for the session. A method of the game that reads the scratch and that
+/// the guards do not know (or whose code changed) gets the real scratch, with nothing skipped inside it, as NextStart does.</para>
 /// </summary>
 public static class EngineGuards
 {
     /// <summary>Faults after which the guards turn off.</summary>
     public const int FaultLimit = 3;
 
+    /// <summary>How many of each guard's first answers are checked when the search's code changed, and then one in how many.</summary>
+    public const int CheckFirst = 32, CheckEvery = 16;
+
     static Access? s_access;
     static LabelStore? s_labels;
     static SearchMemo? s_memo;
     static volatile bool s_guardOn, s_memoOn, s_installed, s_patched;
 
-    /// <summary>The set's memo entries keep the scratch's flags (<see cref="TargetSet.KeepsFlags"/>).</summary>
-    static volatile bool s_keepFlags;
     static GuardState s_guardState = GuardState.Off, s_memoState = GuardState.Off;
     static string? s_guardWhy, s_memoWhy;
     static Action<string> s_log = _ => { };
     static int s_faultLogged;
 
     static long s_skipped, s_skippedPolygons, s_skippedAtLimit, s_notReady, s_keptSame, s_keptSqueeze, s_materialized;
-    static long s_memoHits, s_memoPolygons, s_memoAtLimit, s_faults;
+    static long s_memoHits, s_memoPolygons, s_memoAtLimit, s_faults, s_checked;
 
-    /// <summary>The checks made at install (every target of the set used, or of the closest set when none matched).</summary>
-    public static IReadOnlyList<TargetCheck> Checks { get; private set; } = [];
+    static bool s_checking;
+    static int s_skipAnswers, s_memoAnswers, s_startArg = 4;
 
-    /// <summary>The target set the guards run on (null when refused or not installed).</summary>
+    /// <summary>The targets the guards run on (null when refused or not installed).</summary>
     public static TargetSet? Set { get; private set; }
+
+    /// <summary>The search's methods whose code is not the known one (their names): the guards check their answers while there are any.</summary>
+    public static IReadOnlyList<string> Changed { get; private set; } = [];
+
+    /// <summary>The game's methods hooked because they read the scratch and are not known (their names).</summary>
+    public static IReadOnlyList<string> ExtraReaders { get; private set; } = [];
+
+    /// <summary>Whether the guards check their answers against the game's own search (<see cref="Changed"/>; the tests set it).</summary>
+    public static bool Checking
+    {
+        get => s_checking;
+        internal set => (s_checking, s_skipAnswers, s_memoAnswers) = (value, 0, 0);
+    }
 
     /// <summary>The region labels (null before install).</summary>
     public static LabelStore? Labels => s_labels;
@@ -82,9 +104,6 @@ public static class EngineGuards
 
     /// <summary>The region guard's state and why it is not active.</summary>
     public static (GuardState State, string? Why) Guard => (s_guardState, s_guardWhy);
-
-    /// <summary>Whether the guards were refused at start because no known set matches this MeitouClient version (2.1.1: the notice's case).</summary>
-    public static bool UnknownVersion { get; private set; }
 
     /// <summary>The memo's state and why it is not active.</summary>
     public static (GuardState State, string? Why) Remember => (s_memoState, s_memoWhy);
@@ -107,21 +126,22 @@ public static class EngineGuards
         Interlocked.Read(ref s_skipped), Interlocked.Read(ref s_skippedPolygons), Interlocked.Read(ref s_skippedAtLimit), Interlocked.Read(ref s_notReady),
         Interlocked.Read(ref s_keptSame), Interlocked.Read(ref s_keptSqueeze), Interlocked.Read(ref s_materialized),
         Interlocked.Read(ref s_memoHits), Interlocked.Read(ref s_memoPolygons), Interlocked.Read(ref s_memoAtLimit), s_memo?.Stored ?? 0,
-        Interlocked.Read(ref s_faults), s_labels?.ZonesLabelled ?? 0, s_labels?.LabelMs ?? 0, s_labels?.JoinMs ?? 0, s_labels?.BytesMade ?? 0);
+        Interlocked.Read(ref s_faults), s_labels?.ZonesLabelled ?? 0, s_labels?.LabelMs ?? 0, s_labels?.JoinMs ?? 0, s_labels?.BytesMade ?? 0)
+        { Checked = Interlocked.Read(ref s_checked) };
 
     /// <summary>Sets the counters to zero (the lab, between runs).</summary>
     public static void ResetCounters()
     {
         s_skipped = s_skippedPolygons = s_skippedAtLimit = s_notReady = s_keptSame = s_keptSqueeze = s_materialized = 0;
-        s_memoHits = s_memoPolygons = s_memoAtLimit = 0;
+        s_memoHits = s_memoPolygons = s_memoAtLimit = s_checked = 0;
     }
 
     /// <summary>
-    /// Checks every target on the running MeitouClient and installs the guards <paramref name="options"/> asks for. A guard whose targets differ
-    /// or whose patch fails is left out, logged once, and the game runs as without it. Once per process (later calls only switch the guards).
-    /// <paramref name="sets"/>: the target sets to try, newest first (tests pass changed sets to see the guards refused).
+    /// Finds what the guards <paramref name="options"/> asks for need on the running MeitouClient and installs them. A guard that needs
+    /// something that is gone or no longer fits is left out, logged once, and the other one runs; changed code only makes them check their answers.
+    /// Once per process (later calls only switch the guards). <paramref name="set"/>: the targets (tests pass changed ones).
     /// </summary>
-    public static void Install(Harmony harmony, EngineOptions options, Action<string>? log = null, IReadOnlyList<TargetSet>? sets = null)
+    public static void Install(Harmony harmony, EngineOptions options, Action<string>? log = null, TargetSet? set = null)
     {
         if (log is not null) s_log = log;
         if (s_installed)
@@ -139,52 +159,116 @@ public static class EngineGuards
             return;
         }
 
-        var (set, checks, problem0) = Targets.Resolve(sets);
-        Checks = checks;
-        if (set is null)
-        {
-            UnknownVersion = true;
-            Refuse($"{problem0} (this MeitouClient version's search differs from the ones the guards were proven on)");
-            return;
-        }
-        Set = set;
-
-        MethodInfo Of(TargetSpec s) => Targets.Method(checks.First(c => c.Spec == s));
-        var (access, problem) = Access.Build(Of(set.FindCorridor), Of(set.Search), set.HitLimit,
-            set.ReachedRanges is { } ranges ? Of(ranges) : null);
-        if (access is null)
-        {
-            Refuse(problem!);
-            return;
-        }
-        s_access = access;
-        s_keepFlags = set.KeepsFlags;
-        s_labels ??= new LabelStore(access.Fits);
-        s_memo ??= new SearchMemo();
-
-        if (!s_patched)
         try
         {
-            harmony.Patch(Of(set.FindCorridor), prefix: Hook(nameof(CorridorPrefix), Priority.High), postfix: Hook(nameof(CorridorPostfix), Priority.Low));
-            harmony.Patch(Of(set.Search), postfix: Hook(nameof(SearchPostfix), Priority.Normal));
-            harmony.Patch(Of(set.FindPath), prefix: Hook(nameof(FindPathPrefix), Priority.Normal), postfix: Hook(nameof(FindPathPostfix), Priority.Normal));
-            harmony.Patch(Of(set.NextStart), prefix: Hook(nameof(NextStartPrefix), Priority.First), finalizer: Hook(nameof(NextStartFinalizer), Priority.Last));
-            harmony.Patch(Of(set.LastSearchReached), prefix: Hook(nameof(LastSearchPrefix), Priority.First));
-            if (set.ReachedRanges is { } r) harmony.Patch(Of(r), prefix: Hook(nameof(RangesPrefix), Priority.First));
-            s_patched = true;
+            if (Prepare(harmony, set ?? Targets.Current) is { } problem) Refuse(problem);
         }
         catch (Exception e)
         {
             // Patches already made stay, but with both guards off every one of them lets the game's code run as it is.
             Refuse($"a patch failed: {e.GetType().Name}: {e.Message}");
-            return;
         }
+        if (Set is null) return;
 
         Switch(options.SkipHopeless, options.RememberRequests);
-        s_log($"engine guards: skip hopeless searches {Describe(Guard)}, remember repeated requests {Describe(Remember)} "
-            + $"(target set for MeitouClient {set.Versions}: {checks.Count} targets checked, {checks.Count(c => c.Spec.Patched)} patched, "
-            + $"{checks.Count(c => !c.Spec.Patched)} anchors).");
+        s_log($"engine guards: skip hopeless searches {Describe(Guard)}, remember repeated requests {Describe(Remember)}; {Targets.Say(Changed)}"
+            + (Changed.Count > 0 ? ", so the guards stay on and check their answers against the game's own search" : "")
+            + (ExtraReaders.Count > 0 ? $"; also hooked as readers of the search: {string.Join(", ", ExtraReaders)}" : "") + ".");
     }
+
+    /// <summary>Resolves and patches; the reason when neither guard can run (each guard's own reason goes into its state).</summary>
+    static string? Prepare(Harmony harmony, TargetSet set)
+    {
+        // Both guards: the search's entry (called and answered by the guards, so exactly as known), the scratch, and the path entry that clears its
+        // flags.
+        var corridor = Targets.Check(set.FindCorridor);
+        if (!corridor.Ok) return corridor.Problem;
+        if (Targets.Method(corridor).ReturnType != typeof(NavQuery.Corridor)) return "NavQuery.FindCorridor no longer fits";
+        var entry = Targets.Find(set.FindPath, m => Targets.IndexOf(m, typeof(NavRef).MakeByRefType()) >= 0);
+        if (!entry.Ok) return entry.Problem;
+        if (Gate.MissingFrom(typeof(EngineGuards), [nameof(CorridorPrefix), nameof(FindPathPostfix), nameof(ReaderPrefix), nameof(LastSearchPrefix)],
+            nameof(Hopeless)) is { } gone) return gone;
+
+        // One guard's or neither's: a missing one is worked round or leaves that guard out.
+        var search = Targets.Find(set.Search, m => Access.IterationsOf(m) is not null);
+        var ranges = Targets.Find(set.ReachedRanges, m => m.IsStatic && m.GetParameters().Length == 0 && m.ReturnType.IsArray);
+        var reached = Targets.Find(set.LastSearchReached, m => m.IsStatic);
+        var nextStart = Targets.Find(set.NextStart, _ => true);
+        var (access, problem) = Access.Build(Targets.Method(corridor), search.Ok ? Targets.Method(search) : null, ranges.Ok ? Targets.Method(ranges) : null);
+        if (access is null) return problem;
+
+        if ((access.SkipProblem ?? Gate.MissingFrom(typeof(EngineGuards), [nameof(Hopeless)])) is { } noSkip) LeaveOut(ref s_guardState, ref s_guardWhy, "skip hopeless searches", noSkip);
+        if ((search.Problem ?? access.MemoProblem ?? Gate.MissingFrom(typeof(EngineGuards), [nameof(CorridorPostfix), nameof(SearchPostfix), nameof(RangesPrefix)]))
+            is { } noMemo) LeaveOut(ref s_memoState, ref s_memoWhy, "remember repeated requests", noMemo);
+        if (s_guardState != GuardState.Active && s_memoState != GuardState.Active) return null;
+
+        s_access = access;
+        if (access.Fits is not null) s_labels ??= new LabelStore(access.Fits);
+        s_memo ??= new SearchMemo();
+        s_startArg = Targets.IndexOf(Targets.Method(entry), typeof(NavRef).MakeByRefType());
+        Changed = Targets.Changed(set.All, set.Prints);
+        Checking = Changed.Count > 0;
+
+        if (!s_patched)
+        {
+            // Every method found stays a call in its patched callers: the readers and the entry before the search itself.
+            foreach (var reader in UnknownReaders(set, nextStart.Method)) harmony.Patch(reader, prefix: Hook(nameof(ReaderPrefix), Priority.First), finalizer: Hook(nameof(ReaderFinalizer), Priority.Last));
+            if (nextStart.Ok) harmony.Patch(nextStart.Method, prefix: Hook(nameof(ReaderPrefix), Priority.First), finalizer: Hook(nameof(ReaderFinalizer), Priority.Last));
+            if (reached.Ok) harmony.Patch(reached.Method, prefix: Hook(nameof(LastSearchPrefix), Priority.First));
+            if (ranges.Ok) harmony.Patch(ranges.Method, prefix: Hook(nameof(RangesPrefix), Priority.First));
+            harmony.Patch(entry.Method, prefix: Hook(nameof(FindPathPrefix), Priority.Normal),
+                postfix: Hook(s_startArg == 4 ? nameof(FindPathPostfix) : nameof(FindPathPostfixAny), Priority.Normal));
+            if (search.Ok) harmony.Patch(search.Method, postfix: Hook(nameof(SearchPostfix), Priority.Normal));
+            harmony.Patch(corridor.Method, prefix: Hook(nameof(CorridorPrefix), Priority.High), postfix: Hook(nameof(CorridorPostfix), Priority.Low));
+            s_patched = true;
+        }
+        Set = set;
+        return null;
+    }
+
+    static void LeaveOut(ref GuardState state, ref string? why, string guard, string problem)
+    {
+        if (state != GuardState.Active) return;
+        (state, why) = (GuardState.Refused, problem);
+        s_log($"engine guards: {guard} left out, the game's search does that part as it is: {problem}");
+    }
+
+    /// <summary>
+    /// The game's methods, NextStart aside, that read the scratch by a member the guards cannot hook (small enough to be inlined) and that the
+    /// guards do not know, or whose code changed: each is hooked, or its callers when it is itself small. The search's own steps are not readers.
+    /// </summary>
+    internal static List<MethodBase> UnknownReaders(TargetSet set, MethodBase? nextStart)
+    {
+        string[] hooked = [set.FindCorridor.Name, set.FindPath.Name, set.Search.Name, set.LastSearchReached.Name, set.ReachedRanges.Name];
+        string[] open = ["NavQuery.get_LastSearchExhaustive", "NavQuery.AddReachedByFailed", "NavQuery.AddZonesOfLastSearch", "NavQuery::s_searchScratch"];
+        var known = set.Readers.ToHashSet();
+        var changed = set.All.Where(t => Targets.Check(t) is { Method: { } } c && c.Fingerprint != set.Prints.GetValueOrDefault(t.ToString()))
+            .Select(t => Targets.Check(t).Method!).ToHashSet();
+
+        var found = new HashSet<MethodBase>();
+        var small = new HashSet<MethodBase>();
+        void Take(MethodBase m)
+        {
+            if (m == nextStart || m.DeclaringType == typeof(NavQuery) && (!m.IsStatic || hooked.Contains(m.Name))) return;
+            if (m.GetMethodBody()?.GetILAsByteArray()?.Length > Targets.MaxInlineIl) found.Add(m);
+            else small.Add(m);
+        }
+        foreach (var (method, member) in Gate.Reading)
+            if (open.Contains(member) && (!known.Contains(Gate.Line(method, member)) || changed.Contains(method) && !IsOpen(method, open))) Take(method);
+
+        var seen = new HashSet<MethodBase>();
+        while (small.Count > 0)
+        {
+            var now = small.Where(seen.Add).ToList();
+            small.Clear();
+            if (now.Count > 0) foreach (var caller in Gate.Callers(now)) Take(caller);
+        }
+        ExtraReaders = [.. found.Select(m => $"{m.DeclaringType?.Name}.{m.Name}").Order()];
+        return [.. found];
+    }
+
+    /// <summary>Whether <paramref name="m"/> is one of the known small readers themselves (their callers are what is hooked).</summary>
+    static bool IsOpen(MethodBase m, string[] open) => m.DeclaringType == typeof(NavQuery) && open.Contains("NavQuery." + m.Name);
 
     /// <summary>
     /// Tests: forgets the install's outcome (not the patches, which stay and are not made again), so <see cref="Install"/> decides afresh.
@@ -193,7 +277,8 @@ public static class EngineGuards
     {
         s_installed = false;
         Set = null;
-        UnknownVersion = false;
+        Changed = [];
+        Checking = false;
         s_guardOn = s_memoOn = false;
         (s_guardState, s_guardWhy, s_memoState, s_memoWhy) = (GuardState.Off, null, GuardState.Off, null);
         s_faults = 0;
@@ -221,7 +306,7 @@ public static class EngineGuards
         if (s_guardState == GuardState.Active) (s_guardState, s_guardWhy) = (GuardState.Refused, why);
         if (s_memoState == GuardState.Active) (s_memoState, s_memoWhy) = (GuardState.Refused, why);
         s_guardOn = s_memoOn = false;
-        s_log("engine guards left out, the game's search runs as it is: " + why);
+        s_log("engine guards left out, the game's search runs as it is, nothing else is affected: " + why);
     }
 
     /// <summary>
@@ -238,6 +323,26 @@ public static class EngineGuards
         if (s_memoState == GuardState.Active) (s_memoState, s_memoWhy) = (GuardState.Faulted, why);
         if (s_guardOn || s_memoOn) s_log("engine guards turned off: " + why);
         s_guardOn = s_memoOn = false;
+    }
+
+    /// <summary>
+    /// One checked answer was not the game's own: that guard is off for the session (the game got its own answer, and the other guard runs on).
+    /// </summary>
+    static void Wrong(bool skip)
+    {
+        const string why = "one of its answers was not the game's own after a MeitouClient change";
+        if (skip) (s_guardOn, s_guardState, s_guardWhy) = (false, GuardState.Faulted, why);
+        else (s_memoOn, s_memoState, s_memoWhy) = (false, GuardState.Faulted, why);
+        s_log($"engine guards: {(skip ? "skip hopeless searches" : "remember repeated requests")} turned off for the session: {why} "
+            + "(found by the check, the game used its own answer).");
+    }
+
+    /// <summary>Whether this answer (one more of <paramref name="answers"/>) is one to check.</summary>
+    static bool ToCheck(ref int answers)
+    {
+        if (!s_checking) return false;
+        int n = Interlocked.Increment(ref answers);
+        return n <= CheckFirst || n % CheckEvery == 0;
     }
 
     #region Per-thread state
@@ -270,6 +375,12 @@ public static class EngineGuards
     /// <summary>The memo key of the running search, to store under when it is costly; null when it is not to be stored.</summary>
     [ThreadStatic] static StoreTicket? t_store;
 
+    /// <summary>The running search is one a guard would have answered, run to check that answer; null when it is not.</summary>
+    [ThreadStatic] static Proof? t_proof;
+
+    /// <summary>The answer to check: none (a skip) or the remembered one, and the door version it was given at.</summary>
+    sealed record Proof(MemoEntry? Memo, int DoorVersion);
+
     /// <summary>The running search's iterations (Search's postfix); -1 before it.</summary>
     [ThreadStatic] static int t_iterations;
 
@@ -285,12 +396,14 @@ public static class EngineGuards
     /// <summary>
     /// FindCorridor's prefix: skips a hopeless exact search, or answers from the memo; otherwise lets it run (and marks it to be remembered).
     /// </summary>
-    static bool CorridorPrefix(NavQuery __instance, NavRef start, Vector3 startPoint, NavRef goal, Vector3 goalPoint, NavAgent agent, bool partial,
-        string? startDoor, long deadline, ref NavQuery.Corridor? __result)
+    static bool CorridorPrefix(NavQuery __instance, NavRef __0, Vector3 __1, NavRef __2, Vector3 __3, NavAgent __4, bool __5,
+        string? __6, long __7, ref NavQuery.Corridor? __result)
     {
+        var (start, startPoint, goal, goalPoint, agent, partial, startDoor, deadline) = (__0, __1, __2, __3, __4, __5, __6, __7);
         t_searches++;
         t_virtual = null;
         t_store = null;
+        t_proof = null;
         t_iterations = -1;
         if (t_plain > 0 || deadline != 0 || agent is null || agent.DoorsClosed || !(s_guardOn || s_memoOn)) return true;
 
@@ -299,6 +412,11 @@ public static class EngineGuards
             var access = s_access!;
             if (s_guardOn && !partial && startDoor is null && goal.Zone >= 0 && Hopeless(access, __instance, start, goal, agent, out int region))
             {
+                if (ToCheck(ref s_skipAnswers))
+                {
+                    t_proof = new Proof(null, __instance.Doors?.Version ?? 0);
+                    return true;
+                }
                 long saved = Math.Min(region, access.MaxIterations + 1L);
                 Interlocked.Increment(ref s_skipped);
                 Interlocked.Add(ref s_skippedPolygons, saved);
@@ -312,9 +430,16 @@ public static class EngineGuards
             {
                 var doors = __instance.Doors;
                 var key = new MemoKey(__instance.World, doors, doors?.Version ?? 0, start, startPoint, goal, goalPoint, agent, partial, startDoor);
-                // Where the flags are given back, they need the thread's scratch: on a thread that has none yet, the search runs (and is stored).
-                if ((!s_keepFlags || access.Scratch() is not null) && s_memo!.Find(key) is { } hit)
+                // The flags given back need the thread's scratch: on a thread that has none yet, the search runs (and is stored).
+                if (access.Scratch() is not null && s_memo!.Find(key) is { } hit)
                 {
+                    if (ToCheck(ref s_memoAnswers))
+                    {
+                        // The hazard layer must read the search that runs, not the remembered one.
+                        SearchMemo.ClearLastHit();
+                        t_proof = new Proof(hit, doors?.Version ?? 0);
+                        return true;
+                    }
                     Interlocked.Increment(ref s_memoHits);
                     Interlocked.Add(ref s_memoPolygons, hit.Iterations);
                     if (hit.Iterations > access.MaxIterations) Interlocked.Increment(ref s_memoAtLimit);
@@ -329,15 +454,16 @@ public static class EngineGuards
         {
             t_virtual = null;
             t_store = null;
+            t_proof = null;
             Fault("the search's prefix", e);
         }
         return true;
     }
 
     /// <summary>
-    /// After a skipped or remembered search: the thread's scratch is marked not exhaustive and, from 0.41.0, not at the limit (a reader the
+    /// After a skipped or remembered search: the thread's scratch is marked not exhaustive and not at the limit (a reader the
     /// guards do not cover, another mod's, then reads "nothing reached" rather than an older search's ground), and the search is kept to run for
-    /// real when the scratch is read. A remembered search whose flags were kept (from 0.45.0) leaves them as it left them when it ran.
+    /// real when the scratch is read. A remembered search leaves the flags as it left them when it ran.
     /// </summary>
     static void Leave(Access access, Virtual v)
     {
@@ -354,7 +480,7 @@ public static class EngineGuards
     {
         try
         {
-            if (t_store is not null && s_access is { } a) t_iterations = a.Iterations(__result);
+            if (t_store is not null && s_access?.Iterations is { } read) t_iterations = read(__result);
         }
         catch (Exception e)
         {
@@ -362,9 +488,27 @@ public static class EngineGuards
         }
     }
 
-    /// <summary>FindCorridor's postfix: remembers a costly search that ran, when the doors did not change while it ran.</summary>
+    /// <summary>
+    /// FindCorridor's postfix: checks the answer a guard would have given against the search that ran (2.3.0), and remembers a costly search
+    /// that ran; neither when the doors changed while it ran.
+    /// </summary>
     static void CorridorPostfix(NavQuery __instance, NavQuery.Corridor? __result)
     {
+        if (t_proof is { } proof)
+        {
+            t_proof = null;
+            try
+            {
+                if ((__instance.Doors?.Version ?? 0) != proof.DoorVersion) return;
+                Interlocked.Increment(ref s_checked);
+                if (!Same(proof.Memo, __result)) Wrong(skip: proof.Memo is null);
+            }
+            catch (Exception e)
+            {
+                Fault("the answers' check", e);
+            }
+            return;
+        }
         var ticket = t_store;
         t_store = null;
         if (ticket is null || t_iterations < SearchMemo.MinIterations || !s_memoOn) return;
@@ -374,15 +518,14 @@ public static class EngineGuards
             var key = ticket.Key;
             if ((__instance.Doors?.Version ?? 0) != key.DoorVersion) return;
 
-            // A nearest-point search's caller reads the ground it closed (LastSearchReached, from 0.45.0 LastSearchReachedRanges) right after
-            // it: kept with it. From 0.45.0 also the flags the search left in the scratch.
+            // A nearest-point search's caller reads the ground it closed (LastSearchReachedRanges) right after it: kept with it, and the flags
+            // the search left in the scratch.
             var access = s_access!;
-            long[]? reached = key.Partial && access.ReachedRanges is null ? NavQuery.LastSearchReached() : null;
-            Array? ranges = key.Partial && access.ReachedRanges is { } read ? (Array)read() : null;
-            (bool, bool)? flags = s_keepFlags && access.Scratch() is { } scratch
-                ? (access.GetExhaustive(scratch), access.GetHitLimit?.Invoke(scratch) ?? false) : null;
+            if (key.Partial && access.ReachedRanges is null) return;
+            Array? ranges = key.Partial ? (Array)access.ReachedRanges!() : null;
+            (bool, bool)? flags = access.Scratch() is { } scratch ? (access.GetExhaustive(scratch), access.GetHitLimit?.Invoke(scratch) ?? false) : null;
             var entry = new MemoEntry(__result is null ? null : [.. __result.Polygons], __result?.Start ?? default, __result?.Goal ?? default,
-                __result?.Iterations ?? t_iterations, reached, ranges, flags);
+                __result?.Iterations ?? t_iterations, ranges, flags);
             s_memo!.Store(key, entry);
         }
         catch (Exception e)
@@ -391,44 +534,48 @@ public static class EngineGuards
         }
     }
 
+    /// <summary>Whether the remembered answer (null: a skipped search's, no corridor) is <paramref name="real"/>, bit for bit.</summary>
+    static bool Same(MemoEntry? memo, NavQuery.Corridor? real)
+    {
+        if (memo?.Polygons is not { } polygons || real is null) return memo?.Polygons is null && real is null;
+        return real.Polygons.SequenceEqual(polygons) && Bits(real.Start) == Bits(memo.Start) && Bits(real.Goal) == Bits(memo.Goal);
+
+        static (int, int, int) Bits(Vector3 v) =>
+            (BitConverter.SingleToInt32Bits(v.X), BitConverter.SingleToInt32Bits(v.Y), BitConverter.SingleToInt32Bits(v.Z));
+    }
+
     static void FindPathPrefix(out long __state) => __state = t_searches;
 
     /// <summary>
-    /// The exact path entry's postfix (NavQuery.FindPath, or TryFindCorridor from 0.38.1): when it found a start but no goal, it cleared the
-    /// scratch's Exhaustive flag (from 0.41.0 also HitLimit) without searching; a skipped search run later for its scratch must then leave the
-    /// flags cleared too.
+    /// The exact path entry's postfix (NavQuery.TryFindCorridor): when it found a start but no goal, it cleared the scratch's Exhaustive and
+    /// HitLimit flags without searching; a skipped search run later for its scratch must then leave the flags cleared too.
     /// </summary>
-    static void FindPathPostfix(long __state, ref NavRef start)
+    static void FindPathPostfix(long __state, ref NavRef __4)
     {
-        if (t_virtual is { } v && t_searches == __state && start.Zone >= 0) v.Cleared = true;
+        if (t_virtual is { } v && t_searches == __state && __4.Zone >= 0) v.Cleared = true;
     }
 
-    /// <summary>NextStart's prefix: the scratch made real first (it reads the failed search's region), then nothing skipped inside.</summary>
-    static void NextStartPrefix()
+    /// <summary><see cref="FindPathPostfix"/> on a MeitouClient where the start is another parameter.</summary>
+    static void FindPathPostfixAny(long __state, object[] __args)
+    {
+        if (t_virtual is { } v && t_searches == __state && __args[s_startArg] is NavRef { Zone: >= 0 }) v.Cleared = true;
+    }
+
+    /// <summary>NextStart's prefix, and that of every reader the guards do not know: the scratch made real first (it reads the failed search's region), then nothing skipped inside.</summary>
+    static void ReaderPrefix()
     {
         Materialize();
         t_plain++;
     }
 
-    static void NextStartFinalizer() => t_plain = Math.Max(0, t_plain - 1);
+    static void ReaderFinalizer() => t_plain = Math.Max(0, t_plain - 1);
 
-    /// <summary>LastSearchReached's prefix: a remembered nearest-point search answers from its remembered ground; any other is run first.</summary>
-    static bool LastSearchPrefix(ref long[] __result)
-    {
-        if (t_virtual is not { } v) return true;
-
-        if (v.Memo?.Reached is { } reached)
-        {
-            __result = (long[])reached.Clone();
-            return false;
-        }
-        Materialize();
-        return true;
-    }
+    /// <summary>LastSearchReached's prefix: a skipped or remembered search is run first.</summary>
+    static void LastSearchPrefix() => Materialize();
 
     /// <summary>
-    /// LastSearchReachedRanges' prefix (from 0.45.0): a remembered nearest-point search answers with the ranges it remembered (a new array each
-    /// time: the game's caller owns it); any other is run first. The game's own method also fills two buffers of the scratch that only it reads.
+    /// LastSearchReachedRanges' prefix: a remembered nearest-point search answers with the ranges it remembered (a new array each time: the
+    /// game's caller owns it); any other is run first. The game's own method also fills two buffers of the scratch that only it reads.
     /// </summary>
     static bool RangesPrefix(ref object __result)
     {
@@ -476,6 +623,7 @@ public static class EngineGuards
     /// own radius and door state (so the search never squeezes through a portal too narrow for it). <paramref name="region"/>: the start's
     /// region size, the most the search could have expanded.
     /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     static bool Hopeless(Access access, NavQuery query, NavRef start, NavRef goal, NavAgent agent, out int region)
     {
         region = 0;
@@ -539,8 +687,8 @@ public static class EngineGuards
                 if (seen.Contains(to.Key)) return null;
                 var target = world.Mesh(to.Zone);
                 if (!target.Kept[to.Polygon]) return null;
-                if (target.Areas[to.Polygon] == NavArea.Door && access.IsDoorClosed(query, target, to.Polygon)) return null;
-                if (!access.Fits(query, at, edge, to, radius)) return null;
+                if (target.Areas[to.Polygon] == NavArea.Door && access.IsDoorClosed!(query, target, to.Polygon)) return null;
+                if (!access.Fits!(query, at, edge, to, radius)) return null;
                 if (to == goal) return false;
 
                 seen.Add(to.Key);

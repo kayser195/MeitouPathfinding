@@ -10,23 +10,22 @@ using Meitou.Simulation.Navigation;
 namespace MeitouPathfinding.Engine;
 
 /// <summary>
-/// The version gate's measurements (2.1.1), made once per process on the running MeitouClient:
+/// What the mod reads of the running MeitouClient at start (2.3.0: none of it asks for a checked version or turns a part off because code changed):
 /// <list type="bullet">
+/// <item>the <b>link check</b> (<see cref="MissingFrom"/>): whether the game still has every member a part's hooks use;</item>
+/// <item>the <b>readers</b> (<see cref="Reading"/>): the game's methods that read the search scratch, so that one the guards do not know is hooked
+/// too;</item>
 /// <item>a method's <b>canonical fingerprint</b>: its whole instruction list, each operand resolved to a name (types, members and strings by
-/// name, branch targets as instruction numbers), with the compiler's closure and state-machine numbers dropped (they move whenever a method is
-/// added to the type), hashed. Two versions give the same fingerprint exactly when the method does the same thing with the same members;
-/// metadata token numbers and byte offsets do not count, every opcode, constant, member and branch does (PathfindingLab
-/// results/durable-gates-design-report.md, Part 3a);</item>
-/// <item>the <b>reader list</b>: every method of the game's simulation that touches what the guards' proof is about (the search scratch and its
-/// readers, the search entries, the game's unreachable memory), as "method -> member" lines. A new reader outside the targets changes it.</item>
+/// name, branch targets as instruction numbers), with the compiler's closure and state-machine numbers dropped, hashed. Two versions give the
+/// same fingerprint exactly when the method does the same thing with the same members. It tells whether code changed, which decides whether the
+/// guards check their answers while running, and fills the log.</item>
 /// </list>
-/// Anything that cannot be read gives a value no known set has, so the gate refuses (unknown = off).
 /// </summary>
 public static class Gate
 {
     #region Fingerprints
 
-    /// <summary>The running MeitouClient's version ("0.47.1"), from its simulation assembly.</summary>
+    /// <summary>The running MeitouClient's version ("0.49.1"), from its simulation assembly.</summary>
     public static string GameVersion => typeof(NavQuery).Assembly.GetName().Version?.ToString(3) ?? "?";
 
     static readonly Dictionary<MethodBase, string> s_prints = [];
@@ -204,6 +203,27 @@ public static class Gate
     #region Reader list
 
     static string[]? s_readers;
+    static List<(MethodBase Method, string Member)> s_reading = [];
+
+    /// <summary>The methods behind <see cref="Readers"/>, each with the member it touches ("NavQuery.LastSearchReached").</summary>
+    public static IReadOnlyList<(MethodBase Method, string Member)> Reading
+    {
+        get
+        {
+            _ = Readers;
+            return s_reading;
+        }
+    }
+
+    /// <summary>The key of <paramref name="m"/>'s line for <paramref name="member"/> in the reader list.</summary>
+    public static string Line(MethodBase m, string member) => $"{Caller(m)} -> {member}";
+
+    /// <summary>The game's methods that call one of <paramref name="methods"/>.</summary>
+    public static List<MethodBase> Callers(IEnumerable<MethodBase> methods)
+    {
+        var tokens = methods.ToDictionary(m => m.MetadataToken, _ => "");
+        return [.. Touching(tokens, out _).Select(t => t.Method).Distinct()];
+    }
 
     /// <summary>The members the reader list watches: NavQuery's search entries and scratch readers, the scratch and its flags, the memory.</summary>
     static readonly (Type Type, string Name, bool Field)[] Watched =
@@ -262,9 +282,17 @@ public static class Gate
         if (typeof(NavQuery).GetNestedType("CorridorSearch", all) is { } scratch)
             foreach (var f in scratch.GetFields(all).Where(f => f.Name is "Exhaustive" or "HitLimit")) watched[f.MetadataToken] = $"CorridorSearch::{f.Name}";
 
-        var lines = new SortedSet<string>(StringComparer.Ordinal);
+        var touching = Touching(watched, out scanned);
+        s_reading = touching;
+        return [.. new SortedSet<string>(touching.Select(t => Line(t.Method, t.Member)), StringComparer.Ordinal)];
+    }
+
+    static List<(MethodBase Method, string Member)> Touching(Dictionary<int, string> watched, out int scanned)
+    {
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        var found = new List<(MethodBase, string)>();
         scanned = 0;
-        foreach (var type in module.GetTypes())
+        foreach (var type in typeof(NavQuery).Module.GetTypes())
             foreach (var m in type.GetMethods(all).Cast<MethodBase>().Concat(type.GetConstructors(all)))
             {
                 if (m.GetMethodBody()?.GetILAsByteArray() is not { } il) continue;
@@ -272,21 +300,63 @@ public static class Gate
                 foreach (var x in Walk(il))
                 {
                     if (x.Op.OperandType is not (OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineTok)) continue;
-                    if (watched.TryGetValue(BitConverter.ToInt32(il, x.OperandAt), out var member)) lines.Add($"{Caller(m)} -> {member}");
+                    if (watched.TryGetValue(BitConverter.ToInt32(il, x.OperandAt), out var member)) found.Add((m, member));
                 }
             }
-        return [.. lines];
+        return found;
     }
 
-    /// <summary>What differs between the running game's reader list and <paramref name="expected"/>, or null when they are the same.</summary>
-    public static string? ReadersDiffer(IReadOnlyList<string> expected)
+    #endregion
+
+    #region Link check
+
+    /// <summary>
+    /// The game members that <paramref name="methods"/> of <paramref name="type"/>, and every method of this assembly they lead to, use and the
+    /// running MeitouClient does not have; null when it has them all (2.3.0). Without this a member that is gone would throw out of a hook when it
+    /// is first compiled, inside the game's own code. <paramref name="except"/>: methods of the type not to follow (checked on their own).
+    /// </summary>
+    public static string? MissingFrom(Type type, string[] methods, params string[] except)
     {
-        var now = Readers;
-        if (now.SequenceEqual(expected)) return null;
-        var added = now.Except(expected).ToList();
-        var gone = expected.Except(now).ToList();
-        return $"the methods that read the search scratch differ ({added.Count} new{(added.Count > 0 ? ": " + string.Join("; ", added.Take(3)) : "")}"
-            + $"{(added.Count > 3 ? "; ..." : "")}, {gone.Count} gone{(gone.Count > 0 ? ": " + string.Join("; ", gone.Take(3)) : "")}{(gone.Count > 3 ? "; ..." : "")})";
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        var missing = new SortedSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<MethodBase>();
+        var open = new Queue<MethodBase>();
+        void Add(MethodBase m)
+        {
+            if (m.Module != typeof(Gate).Module || m.DeclaringType == type && except.Contains(m.Name)) return;
+            if (!seen.Add(m)) return;
+            open.Enqueue(m);
+            // A type made here can be called through an interface or an override (a dictionary's key): all of it, but not a closure class.
+            if (m is ConstructorInfo { DeclaringType: { } made } && !made.Name.StartsWith('<'))
+                foreach (var own in made.GetMethods(all)) Add(own);
+        }
+        foreach (string name in methods)
+            foreach (var m in type.GetMethods(all).Where(m => m.Name == name)) Add(m);
+        while (open.TryDequeue(out var m))
+            try
+            {
+                foreach (var p in m.GetParameters()) _ = p.ParameterType.Name;
+                var body = m.GetMethodBody();
+                if (body?.GetILAsByteArray() is not { } il) continue;
+                _ = body.LocalVariables.Count;
+                var typeArgs = m.DeclaringType is { IsGenericType: true } dt ? dt.GetGenericArguments() : null;
+                var methodArgs = m.IsGenericMethod ? m.GetGenericArguments() : null;
+                foreach (var x in Walk(il))
+                    if (x.Op.OperandType is OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineType or OperandType.InlineTok)
+                        try
+                        {
+                            if (m.Module.ResolveMember(BitConverter.ToInt32(il, x.OperandAt), typeArgs, methodArgs) is MethodBase next) Add(next);
+                        }
+                        catch (Exception e)
+                        {
+                            missing.Add(e.Message);
+                        }
+            }
+            catch (Exception e)
+            {
+                missing.Add($"{m.Name}: {e.Message}");
+            }
+        return missing.Count == 0 ? null : string.Join("; ", missing.Take(3)) + (missing.Count > 3 ? $"; and {missing.Count - 3} more" : "");
     }
 
     #endregion
@@ -299,7 +369,7 @@ public static class Gate
         lock (s_lock)
         {
             double ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
-            return $"version gate: {s_printed} methods fingerprinted in {ms(s_printTicks).ToString("0.0", CultureInfo.InvariantCulture)} ms, "
+            return $"start check: {s_printed} methods fingerprinted in {ms(s_printTicks).ToString("0.0", CultureInfo.InvariantCulture)} ms, "
                 + $"{s_scanned} methods scanned for the reader list ({s_readers?.Length ?? 0} lines) in "
                 + $"{ms(s_readerTicks).ToString("0.0", CultureInfo.InvariantCulture)} ms";
         }

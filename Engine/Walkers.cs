@@ -407,19 +407,16 @@ public static class Walkers
     public static IReadOnlyDictionary<string, string> LookedUp { get; private set; } = new Dictionary<string, string>();
 
     /// <summary>
-    /// Whether <paramref name="prints"/> are those of a checked MeitouClient line (<see cref="KnownPrints.Walkers"/>): the walker fixes are not
+    /// Whether <paramref name="prints"/> are those of the known MeitouClient (<see cref="KnownPrints.Walkers"/>): the walker fixes are not
     /// turned off on changed code (they change NPC behaviour on purpose, no answer has to stay the game's), but the log says so (2.1.1).
     /// </summary>
     public static string CodeMatch(IReadOnlyDictionary<string, string> prints)
     {
-        foreach (var (versions, known) in KnownPrints.Walkers)
-            if (prints.Count == known.Count && prints.All(p => known.GetValueOrDefault(p.Key) == p.Value))
-                return $"the {prints.Count} methods they look up are as on the checked MeitouClient {versions}";
-        var changed = prints.Where(p => !KnownPrints.Walkers.Any(k => k.Prints.GetValueOrDefault(p.Key) == p.Value)).Select(p => p.Key).ToList();
+        var changed = prints.Where(p => KnownPrints.Walkers.GetValueOrDefault(p.Key) != p.Value).Select(p => p.Key).ToList();
         return changed.Count == 0
-            ? $"the {prints.Count} methods they look up are each as on a checked MeitouClient version, not all on the same one; the fixes run as installed"
-            : $"{changed.Count} of the {prints.Count} methods they look up differ from every checked MeitouClient version ({string.Join(", ", changed)}); "
-              + "the fixes run as installed";
+            ? $"the {prints.Count} methods they look up are as on MeitouClient {KnownPrints.Version}"
+            : $"{changed.Count} of the {prints.Count} methods they look up changed since MeitouClient {KnownPrints.Version} "
+              + $"({string.Join(", ", changed)}); the fixes run as installed";
     }
 
     /// <summary>
@@ -461,7 +458,23 @@ public static class Walkers
         if (s_canCut is null) missing.Add("MovementSystem.CanCut not found");
 
         bool backOff = false, recover = false, longSteps = false, floorBand = false;
-        try
+        // Each fix on its own (2.3.0): one whose hooks use something that is gone, or whose patch fails, is left out and the others go on.
+        void Fix(string name, string[] hooks, Action patch)
+        {
+            try
+            {
+                if (Gate.MissingFrom(typeof(Walkers), hooks) is { } gone) missing.Add($"{name}: {gone}");
+                else patch();
+            }
+            catch (Exception e)
+            {
+                missing.Add($"{name}: patching failed: {e.GetType().Name} {e.Message}");
+                log($"walker fixes: patching the {name} failed, it stays off: {e}");
+            }
+        }
+
+        Fix("back-off", [nameof(AnswersPrefix), nameof(AnswersFinalizer), nameof(NoPathPostfix), nameof(WalkToPrefix), nameof(TakePathPostfix),
+            nameof(AskFollowPrefix), nameof(ThinkFollowPrefix), nameof(ThinkFollowFinalizer)], () =>
         {
             var noPath = Find(Movement, "NoPathFound", 5);
             var walkTo = Find(Ai, "WalkTo", 4);
@@ -500,21 +513,31 @@ public static class Walkers
                 }
                 else missing.Add("back-off for followers left out");
             }
+        });
 
+        Fix("off-mesh recovery", [nameof(BlockedPrefix)], () =>
+        {
             var blocked = Find(Movement, "AsksAgainBlocked", 3);
             if (blocked is not null && s_navOf is not null && s_canCut is not null)
             {
                 harmony.Patch(blocked, prefix: Own(nameof(BlockedPrefix)));
                 recover = true;
             }
+        });
 
+        Fix("long steps in pieces", [nameof(PlacePrefix)], () =>
+        {
             var place = Find(Movement, "Place", 10);
             if (place is not null)
             {
                 harmony.Patch(place, prefix: Own(nameof(PlacePrefix)));
                 longSteps = true;
             }
+        });
 
+        Fix("wall floor band", [nameof(AddWallsPrefix), nameof(AddWallsPostfix), nameof(HeightGap), nameof(SlidePrefix), nameof(SlidePostfix), nameof(MovePrefix),
+            nameof(MovePostfix)], () =>
+        {
             var move = Find(Movement, "MoveCharacter", 6);
             var slide = Find(Walk, "Slide", 3);
             var addWalls = Find(Walk, "AddWalls", 7);
@@ -532,15 +555,11 @@ public static class Walkers
                 floorBand = true;
             }
             else if (addWalls is not null && !BandSite(addWalls)) missing.Add("NavmeshWalkability.AddWalls has no single |dy| > 16 test");
-        }
-        catch (Exception e)
-        {
-            missing.Add("patching failed: " + e.GetType().Name + " " + e.Message);
-            log("walker fixes: patching failed, the fixes patched so far stay: " + e);
-        }
+        });
 
         Available = new WalkerTuning(backOff, recover, longSteps, floorBand);
         Missing = missing.Count == 0 ? null : string.Join("; ", missing);
+        s_log = log;
         LookedUp = looked.ToDictionary(x => x.Key, x => x.Value is null ? "missing" : Gate.Fingerprint(x.Value));
         log($"walker fixes installed: {Available.Describe().Replace("walker fixes: ", "")}{(Missing is null ? "" : " (left out: " + Missing + ")")}; "
             + CodeMatch(LookedUp) + ".");
@@ -561,8 +580,28 @@ public static class Walkers
 
     static void Fault(Exception e, ref long fix)
     {
-        Interlocked.Increment(ref fix);
-        if (Interlocked.Increment(ref s_faults) <= 3) Console.WriteLine("walker fixes: fault " + e);
+        if (Interlocked.Increment(ref s_faults) <= 3) s_log("walker fixes: fault " + e);
+        if (Interlocked.Increment(ref fix) != FaultLimit) return;
+
+        // 2.3.0: a fix that keeps failing turns off for the session, alone.
+        var a = Available;
+        Available = new WalkerTuning(a.BackOff && Interlocked.Read(ref s_faultBackOff) < FaultLimit, a.Recover && Interlocked.Read(ref s_faultRecover) < FaultLimit,
+            a.LongSteps && Interlocked.Read(ref s_faultLongSteps) < FaultLimit, a.FloorBand && Interlocked.Read(ref s_faultFloorBand) < FaultLimit);
+        s_log($"walker fixes: one turned off for the session after {FaultLimit} faults, the others run on; now {Available.Describe()}");
+    }
+
+    /// <summary>Faults in one fix's code after which that fix turns off for the session (2.3.0).</summary>
+    public const int FaultLimit = 3;
+
+    static Action<string> s_log = Console.WriteLine;
+
+    /// <summary>Tests: a fault in the off-mesh recovery's code; and every fix that was installed back on, its faults forgotten.</summary>
+    internal static void FaultForTests(Exception e) => Fault(e, ref s_faultRecover);
+
+    internal static void RestoreForTests(WalkerTuning available)
+    {
+        s_faults = s_faultRecover = 0;
+        Available = available;
     }
 
     /// <summary>The navmesh layers at (x, z), with the edge height within 2 when there is none (the game's TryStand does the same).</summary>

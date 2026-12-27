@@ -22,8 +22,23 @@ static class WalkerTests
             c.That(available.FloorBand, "floor band installed", Walkers.Missing);
             c.That(Walkers.Missing is null, "nothing left out", Walkers.Missing);
             c.That(Walkers.Install(new Harmony("tests.walkers.again"), log.Add) == available && log.Count == 1, "installed once per process");
-            c.That(log[0].StartsWith("walker fixes installed: ") && log[0].Contains("; the 15 methods they look up are as on the checked MeitouClient "),
+            c.That(log[0].StartsWith("walker fixes installed: ") && log[0].Contains("; the 15 methods they look up are as on MeitouClient "),
                 "one line: what was installed, and that the code they patch is a checked version's (2.1.1)", log[0]);
+        }),
+        ("walkers: a fix that keeps failing turns off alone, with a notice (2.3.0)", c =>
+        {
+            var before = Walkers.Available;
+            var want = new WalkerTuning(true, true, true, true);
+            c.That(Ui.InForce.WalkerNotice(want, before) is null, "no notice while every fix is there");
+            for (int i = 0; i < Walkers.FaultLimit - 1; i++) Walkers.FaultForTests(new InvalidOperationException("made up"));
+            c.That(Walkers.Available == before, "two faults: still on");
+            Walkers.FaultForTests(new InvalidOperationException("made up"));
+            c.That(Walkers.Available == before with { Recover = false }, "three: that fix off, the others on", Walkers.Available.ToString());
+            string? notice = Ui.InForce.WalkerNotice(want, Walkers.Available);
+            Console.WriteLine("  notice (walker fix): " + notice);
+            c.That(notice?.Contains("walker fix off (off-mesh recovery): it does not fit") == true && notice.EndsWith("The rest of the mod runs on."), "the notice", notice);
+            c.That(Ui.InForce.WalkerNotice(want with { Recover = false }, Walkers.Available) is null, "no notice for a fix the settings have off");
+            Walkers.RestoreForTests(before);
         }),
         ("walkers: off leaves the game's values", c =>
         {

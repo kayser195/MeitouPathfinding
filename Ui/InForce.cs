@@ -54,14 +54,14 @@ static class InForce
 
         string fixes = world is { } t ? $"world uses {Count(t)} of 4 fixes" : sent is null ? "waiting for the host's switches"
             : "switches sent, not applied yet";
-        string missing = Count(available) < 4 ? $", {4 - Count(available)} not on this game version" : "";
+        string missing = Count(available) < 4 ? $", {4 - Count(available)} off (see the log)" : "";
         return $"system running (tick {N(status.LastTick)}); {fixes}{missing}";
     }
 
     /// <summary>One fix's line: its state, what it did, its faults (then <paramref name="more"/>), short enough for the row's box.</summary>
     static string Fix(bool wanted, bool? inWorld, bool available, string acted, long faults, string more = "")
     {
-        string state = !available ? "not on this game version"
+        string state = !available ? "off: does not fit this MeitouClient, or kept failing (see the log)"
             : inWorld == true ? "on"
             : wanted && inWorld is null ? "on (not in world yet)"
             : wanted ? "on (host: off)"
@@ -77,8 +77,7 @@ static class InForce
     {
         string head = state.State switch
         {
-            GuardState.Refused when HazardLayer.UnknownVersion => "off: this MeitouClient version is not checked",
-            GuardState.Refused => "off: left out at start (see the log)",
+            GuardState.Refused => "off: does not fit this MeitouClient (see the log)",
             GuardState.Faulted => "turned off for the session: " + state.Why,
             GuardState.Off => "not installed",
             _ => sent is null ? "waiting for a world" : sent.Value.Describe(),
@@ -91,10 +90,20 @@ static class InForce
     /// <summary>The notice for a layer the settings want that is not running (refused at start or faulted), or null.</summary>
     public static string? HazardNotice(HazardTuning wanted, (GuardState State, string? Why) state) =>
         !wanted.On || state.State is not (GuardState.Refused or GuardState.Faulted) ? null
-            : state.State == GuardState.Refused && HazardLayer.UnknownVersion
-                ? Versions.Unchecked("hostile towns and acid water off", "NPC paths are the game's own and nothing is broken", "it")
-            : state.State == GuardState.Refused ? $"{Versions.Mod}: hostile towns and acid water off: left out at start, see the log. NPC paths are the game's own."
-            : $"Pathfinding: hostile towns and acid water off ({state.Why}). NPC paths are the game's own.";
+            : state.State == GuardState.Refused ? Versions.DoesNotFit("hostile towns and acid water", "NPC paths are the game's own")
+            : $"{Versions.Mod}: hostile towns and acid water off ({state.Why}). NPC paths are the game's own.";
+
+    /// <summary>The notice for walker fixes the settings want that could not be installed or kept failing (2.3.0), or null.</summary>
+    public static string? WalkerNotice(WalkerTuning wanted, WalkerTuning available)
+    {
+        var off = new List<string>();
+        if (wanted.BackOff && !available.BackOff) off.Add("back-off");
+        if (wanted.Recover && !available.Recover) off.Add("off-mesh recovery");
+        if (wanted.LongSteps && !available.LongSteps) off.Add("long steps in pieces");
+        if (wanted.FloorBand && !available.FloorBand) off.Add("wall floor band");
+        return off.Count == 0 ? null : $"{Versions.Mod}: walker fix{(off.Count > 1 ? "es" : "")} off ({string.Join(", ", off)}): "
+            + $"{(off.Count > 1 ? "they do" : "it does")} not fit MeitouClient {Gate.GameVersion} or kept failing (see the log). The rest of the mod runs on.";
+    }
 
     static int Count(WalkerTuning t) => (t.BackOff ? 1 : 0) + (t.Recover ? 1 : 0) + (t.LongSteps ? 1 : 0) + (t.FloorBand ? 1 : 0);
 

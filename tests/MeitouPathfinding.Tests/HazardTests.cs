@@ -33,20 +33,20 @@ sealed class HzGrid(float cell = 50)
 /// The hazard layer (2.1.0): its install and refusal per version, the lab's synthetic checks (detour round a hostile town, only way through, exempt
 /// start and goal sites, acid water for immune and non-immune walkers, the cap), who is left alone (player characters, their squads and faction,
 /// animals) through PathService's own answer, the hostile rule, the memo key with two factions, the limit-cut detection against the game's own
-/// count (and the HitLimit flag from 0.41.0), the fallback against the false Unreachable the game's memory would keep, faults, the command,
+/// count (and the HitLimit flag), the fallback against the false Unreachable the game's memory would keep, faults, the command,
 /// the settings layout 5 migration, and that every installed patch runs.
 /// </summary>
 static class HazardTests
 {
     public static IEnumerable<(string, Action<Checks>)> All =>
     [
-        ("hazard: an unknown version: nothing patched, the layer off, the notice", Refused),
-        ("hazard: installs on this version (the IL set expected for it)", Installs),
+        ("hazard: only something gone turns the layer off, with the notice; changed code does not", Refused),
+        ("hazard: installs on this version", Installs),
         ("hazard: the lab's synthetic checks (towns, exemptions, only way through, acid, immune walkers, the cap)", Synthetic),
         ("hazard: the hostile rule (either side at or below -30) and player towns", HostileRule),
         ("hazard: player characters, their squads and faction, and animals are left alone (through PathService.Answer)", Classes),
         ("hazard: the memo key keeps two factions' searches apart", MemoKey),
-        ("hazard: the limit-cut detection matches the game's own count (and HitLimit from 0.41.0)", LimitCut),
+        ("hazard: the limit-cut detection matches the game's own count (and HitLimit)", LimitCut),
         ("hazard: the fallback: a costed search the limit cuts short never becomes a false Unreachable", Fallback),
         ("hazard: faults turn the layer off for the session", Faults),
         ("hazard: the hazard-tuning command and the settings' tuning", Command),
@@ -81,73 +81,49 @@ static class HazardTests
         EngineGuards.Switch(false, false);
     }
 
-    /// <summary>The set a known game version must take (null for a version the tests do not know).</summary>
-    static string? Expected(string game) => game switch
-    {
-        "0.33.0" or "0.34.0" or "0.35.0" or "0.37.0" => "0.33.0-0.37.0",
-        "0.38.1" or "0.40.0" => "0.38.1, 0.40.0",
-        "0.41.0" or "0.42.0" => "0.41.0, 0.42.0",
-        "0.45.0" => "0.45.0",
-        "0.46.1" or "0.46.2" or "0.47.1" => "0.46.1, 0.46.2, 0.47.1",
-        _ => null,
-    };
-
-    static string Game => Path.GetFileName(Environment.CurrentDirectory.TrimEnd('/'));
-
     static void Refused(Checks c)
     {
-        var current = HazardTargets.Resolve().Set;
-        c.That(current is not null, "this version has a set", HazardTargets.Resolve().Problem);
-        if (current is null) return;
-        // Every target with another fingerprint in turn: no set matches.
-        int refused = 0;
-        var all = current.All.ToList();
-        foreach (var target in all)
+        if (HazardLayer.Set is not null)
         {
-            var changed = Mutate(current, target);
-            var (set, _, problem) = HazardTargets.Resolve([.. HazardTargets.Sets.Select(x => x == current ? changed : x)]);
-            // The problem names the closest set's first difference: on a tie with another set that is not always this target.
-            if (set is null && problem?.Contains("fingerprint") == true) refused++;
-            else c.Fail($"{target} with another fingerprint: still {set?.Versions} ({problem})");
+            c.Fail("the layer is installed already: this test must be the first");
+            return;
         }
-        c.That(refused == all.Count, $"all {all.Count} targets of {current.Versions}: another fingerprint refuses the version", refused.ToString());
-
-        // The install itself on an unknown version: nothing patched, the state and the notice.
-        if (HazardLayer.Set is null)
+        var current = HazardTargets.Current;
+        foreach (var (what, set, why) in new[]
+        {
+            ("Relax gone", current with { Relax = current.Relax with { Name = "RelaxRenamed" } }, "NavQuery.RelaxRenamed is gone"),
+            ("Answer gone", current with { Answer = current.Answer with { Name = "AnswerRenamed" } }, "PathService.AnswerRenamed is gone"),
+            ("no cost asked for in Relax", current with { Relax = current.FindCorridor with { Name = "Clears" } }, "NavQuery.Clears"),
+        })
         {
             var log = new List<string>();
-            var wrong = Mutate(current, current.Expand);
-            HazardLayer.Install(new Harmony("tests.hazard.refused"), log.Add, [wrong]);
-            c.That(HazardLayer.State.State == GuardState.Refused && !HazardLayer.Running && HazardLayer.Set is null, "refused, not running",
-                HazardLayer.State.ToString());
-            c.That(log.Count(l => l.Contains("hazard layer left out")) == 1, "logged once", string.Join(" / ", log));
-            var expand = Targets.Method(Targets.Check(current.Expand));
-            c.That(Harmony.GetPatchInfo(expand)?.Transpilers.Any(p => p.owner == "tests.hazard.refused") != true, "nothing patched");
+            HazardLayer.Install(new Harmony("tests.hazard.refused"), log.Add, set);
+            c.That(HazardLayer.State.State == GuardState.Refused && !HazardLayer.Running && HazardLayer.Set is null, $"{what}: off", HazardLayer.State.ToString());
+            c.That(log.Count == 1 && log[0].Contains("hazard layer left out") && log[0].Contains(why), $"{what}: logged once, by name", string.Join(" / ", log));
             string? notice = InForce.HazardNotice(new HazardTuning(true, 3, true, 3, 25, 1000, false), HazardLayer.State);
-            c.That(GateTests.NamesBothVersions(notice, "hostile towns and acid water off") && !notice!.Contains("fingerprint")
-                && HazardLayer.UnknownVersion, "the notice: both versions, not checked, an update needed", notice);
-            c.That(log.Single(l => l.Contains("hazard layer left out")).Contains("fingerprint"), "the detail in the log", string.Join(" / ", log));
+            c.That(GateTests.DoesNotFit(notice, "hostile towns and acid water"), $"{what}: the notice", notice);
             c.That(InForce.HazardNotice(HazardTuning.Vanilla, HazardLayer.State) is null, "no notice when the settings want the layer off");
             var shown = InForce.Hazards(null, HazardLayer.State, HazardLayer.Counters);
-            c.That(shown.StartsWith("off: this MeitouClient version is not checked; ") && shown.Length <= 300 && shown.EndsWith(" faults"),
-                "the row says so, whole within 300", shown);
+            c.That(shown.StartsWith("off: does not fit this MeitouClient (see the log); ") && shown.Length <= 300 && shown.EndsWith(" faults"), "the row", shown);
             HazardLayer.ResetInstallForTests();
         }
-    }
+        c.That(Harmony.GetPatchInfo(Targets.Check(current.Expand).Method!)?.Transpilers.Any(p => p.owner == "tests.hazard.refused") != true, "nothing patched");
 
-    /// <summary>The set with <paramref name="target"/>'s fingerprint changed (as on a version whose method differs).</summary>
-    static HazardTargetSet Mutate(HazardTargetSet set, TargetSpec target) =>
-        set with { Prints = new Dictionary<string, string>(set.Prints) { [target.ToString()] = "0000000000000000" } };
+        // Every target's code changed: the layer installs and runs, no notice (and stays installed for the tests after this one).
+        var said = new List<string>();
+        HazardLayer.Install(s_harmony, said.Add, current with { Prints = new Dictionary<string, string>() });
+        c.That(HazardLayer.Running && HazardLayer.Changed.Count == current.All.Count() && said.Count == 1 && said[0].Contains("the layer stays on"), "all the code changed: on",
+            string.Join(" / ", said));
+        c.That(InForce.HazardNotice(new HazardTuning(true, 3, true, 3, 25, 1000, false), HazardLayer.State) is null, "no notice");
+    }
 
     static void Installs(Checks c)
     {
         Ensure();
         c.That(HazardLayer.State.State == GuardState.Active && HazardLayer.Running, "active", HazardLayer.State.ToString());
-        foreach (var check in HazardLayer.Checks) c.That(check.Ok, $"{check.Spec} as expected", check.Problem);
-        c.That(HazardLayer.Set?.Versions == (Expected(Game) ?? HazardLayer.Set?.Versions), $"the set for this game ({Game})", HazardLayer.Set?.Versions);
-        foreach (var other in HazardTargets.Sets.Where(x => x != HazardLayer.Set))
-            c.That(HazardTargets.Checks(other).Any(x => !x.Ok), $"the set for {other.Versions} does not match this game");
-        // The searching Exact is the larger overload (the 24-byte wrapper from 0.38.1 is inlined, never patched).
+        c.That(Targets.Changed(HazardTargets.Current.All, HazardTargets.Current.Prints).Count == 0, "the layer's targets are the known code",
+            string.Join(", ", Targets.Changed(HazardTargets.Current.All, HazardTargets.Current.Prints)));
+        // The searching Exact is the larger overload (the 24-byte wrapper is inlined, never patched).
         var exacts = typeof(NavmeshWalkability).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(m => m.Name == "Exact").ToList();
         var largest = exacts.MaxBy(m => m.GetMethodBody()!.GetILAsByteArray()!.Length)!;
@@ -418,11 +394,11 @@ static class HazardTests
         c.That(WorldLayout.ZoneSize >= 3300, "the zone holds the large mesh", WorldLayout.ZoneSize.ToString());
         var (world, from, to, island) = Large();
         var snap = AcidEverywhere(25);
-        var hitLimit = typeof(NavQuery).GetNestedType("SearchScratch", BindingFlags.NonPublic)?.GetField("HitLimit");
+        var hitLimit = typeof(NavQuery).GetNestedType("SearchScratch", BindingFlags.NonPublic)!.GetField("HitLimit")!;
         var scratch = typeof(NavQuery).GetField("s_searchScratch", BindingFlags.NonPublic | BindingFlags.Static)!;
-        bool? HitLimit() => hitLimit is null ? null : (bool)hitLimit.GetValue(scratch.GetValue(null))!;
+        bool HitLimit() => (bool)hitLimit.GetValue(scratch.GetValue(null))!;
 
-        (PathResult Result, bool Cut, long Exhausted, bool? HitLimit) Run(HazardContext? ctx, Vector3 a, Vector3 b)
+        (PathResult Result, bool Cut, long Exhausted, bool HitLimit) Run(HazardContext? ctx, Vector3 a, Vector3 b)
         {
             bool cut = false;
             long e0 = Exhausted();
@@ -443,8 +419,7 @@ static class HazardTests
         c.That(!costed.Result.Found, "acid x25: the costed search finds nothing (cut at the limit)", Short(costed.Result));
         c.That(costed.Cut && costed.Exhausted == 1, "the layer's detection says cut; the game's own count of searches run to the limit agrees (1)",
             $"cut {costed.Cut}, game {costed.Exhausted}");
-        if (HazardLayer.Set!.HitLimit) c.That(costed.HitLimit == true, "0.41.0+: the scratch's HitLimit flag agrees", costed.HitLimit?.ToString());
-        else c.That(hitLimit is null, $"{HazardLayer.Set.Versions}: no HitLimit flag; the detection reads the iterations (the game's count agrees above)");
+        c.That(costed.HitLimit, "the scratch's HitLimit flag agrees");
 
         var bigIsland = Run(HazardContext.For(snap, 0, false, from, island), from, island);
         c.That(!bigIsland.Result.Found && bigIsland.Cut && bigIsland.Exhausted == 1,
@@ -458,10 +433,10 @@ static class HazardTests
             smallCut = HazardLayer.LastCut;
             return r;
         });
-        bool? smallHit = HitLimit();
+        bool smallHit = HitLimit();
         c.That(!smallResult.Found && !smallCut && Exhausted() == s0 && HazardLayer.LastKey is null,
             "an island on a small mesh (unreachable at any cost): an exhaustive failure, not a cut", $"cut {smallCut}, game {Exhausted() - s0}");
-        if (HazardLayer.Set.HitLimit) c.That(smallHit == false, "0.41.0+: HitLimit agrees (false)", smallHit?.ToString());
+        c.That(!smallHit, "HitLimit agrees (false)");
 
         // A memo hit (no search runs): the remembered search's iterations, under the same hazard state.
         int min = SearchMemo.MinIterations;
