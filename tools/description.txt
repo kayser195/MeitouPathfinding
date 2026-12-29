@@ -1,7 +1,7 @@
 [h1]Better Pathfinding Meitou[/h1]
 Characters start and stop faster, big animals take shorter detours, land races keep out of the water more, and NPCs get stuck less and walk around hostile towns and acid lakes. It works on every race, vanilla or modded.
 
-[b]Requires MeitouClient 0.49.1 or later.[/b] It does not work on vanilla Kenshi or RE_Kenshi.
+[b]Requires MeitouClient 0.55.0 or later.[/b] It does not work on vanilla Kenshi or RE_Kenshi.
 
 [h2]Movement and routes (every race)[/h2]
 [list]
@@ -24,16 +24,8 @@ Characters start and stop faster, big animals take shorter detours, land races k
 [/list]
 Animals ignore the town and acid rules. Nothing is forbidden: if the only way leads through, or the trip starts or ends in that town, NPCs still go.
 
-[h2]Less wasted work[/h2]
-[list]
-[*][b]Hopeless searches are skipped:[/b] the game no longer searches the whole area for a spot the walker can't fit into.
-[*][b]Repeated searches are remembered:[/b] a costly search asked again unchanged gets its earlier answer.
-[/list]
-Both only save work. Every path stays exactly the one the game would have found.
-
 [h2]Test results[/h2]
 [list]
-[*]28% less path-search work in a lab replay of 612 path requests.
 [*]Walkers passing a hostile town went from 54% of their path inside Stack to 0%, and from 63% inside The Hub to 3%. The way around can be longer.
 [*]An NPC stuck just beside the walkable ground gave up 262 times in 9 game minutes without the fix, and 0 times with it.
 [/list]
@@ -49,12 +41,12 @@ Press [b]Ctrl+Shift+N[/b] in game to switch, or change any setting yourself in M
 [tr][td]Hostile town cost[/td][td]off[/td][td]x3[/td][td]x5[/td][/tr]
 [tr][td]Acid water cost[/td][td]off[/td][td]x3[/td][td]x3[/td][/tr]
 [/table]
-Larger races get less acceleration, and path size never goes below 4.5. The search savings and the modded race fix are on in every profile and have their own switches.
+Larger races get less acceleration, and path size never goes below 4.5. The modded race fix is on in every profile and has its own switch.
 
 [h2]Good to know[/h2]
 [list]
 [*][b]Restart needed:[/b] settings marked "(next start)" need a game restart. The first start after changing acceleration or path size is slower, once. Everything else applies right away.
-[*][b]After a MeitouClient update:[/b] the mod stays on. If an update removes something one feature needs, only that feature turns off, with a notice, and the rest keeps working. If the path search changed, the search savings also compare some of their answers with the game's own.
+[*][b]After a MeitouClient update:[/b] the mod stays on. If an update removes something one feature needs, only that feature turns off, with a notice, and the rest keeps working.
 [*][b]Not avoided:[/b] bandit camps and nests, acid ground and acid rain. Long road trips can still pass through hostile towns.
 [*][b]Your own towns[/b] are not avoided by hostile NPCs unless you turn that on.
 [*][b]Wide animals[/b] also stand closer together in fights and formations.

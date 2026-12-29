@@ -18,8 +18,6 @@ namespace MeitouPathfinding;
 /// <item>live, a tick system (<see cref="RouteSystem"/>) for water avoidance and the player's road preference, which each path request
 /// reads from the character, sent by the host as a networked command (<see cref="RouteLink"/>);</item>
 /// <item>profiles, a key to step through them, "In force" rows and a check for data mods that tune the same race values;</item>
-/// <item>at the game's start, the engine guards (<see cref="EngineGuards"/>, 1.2.0): Harmony patches on MeitouClient's navmesh search that skip
-/// searches proven hopeless and remember costly ones, leaving every answer as it was;</item>
 /// <item>live, the walker fixes (<see cref="Walkers"/>, 1.3.0): Harmony patches on the movement code and the AI's walk request, each behind its
 /// own switch, sent by the host as a networked command (<see cref="WalkerLink"/>, <see cref="WalkerSystem"/>); they change NPC behaviour only.</item>
 /// <item>live, the hazard layer (<see cref="HazardLayer"/>, 2.1.0): NPC paths go round hostile placed towns and acidic deep water by a higher
@@ -66,9 +64,6 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         var migration = SavedSettings.Plan(settings);
         if (migration.Changes.Count == 0) profiles.Reconcile();
 
-        // The saved values are loaded by AddSettings: the guards are installed as they say, for the whole session.
-        EngineGuards.Install(context.Harmony, new EngineOptions(settings.SkipHopelessSearches, settings.RememberRepeatedRequests), context.Log);
-
         // The walker fixes' patches are installed for the whole session; each does nothing until the world's tuning switches it on.
         Walkers.Install(context.Harmony, context.Log);
 
@@ -76,7 +71,7 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         // tuning switches the layer on. When something it needs is gone: nothing patched, a notice.
         HazardLayer.Install(context.Harmony, context.Log);
 
-        // What was read of the game's code for the three installs, and the time it took (once per process).
+        // What was read of the game's code for the two installs, and the time it took (once per process).
         context.Log($"{Gate.Cost()} (MeitouClient {Gate.GameVersion}).");
 
         var worlds = new WorldCounter();

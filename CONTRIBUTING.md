@@ -25,23 +25,15 @@ you use, what you did and what happened, and paste the mod's lines from the game
    restart; the others apply live. Check the mod's lines in the game's log.
 5. Push your branch and open a **pull request** against `main`.
 
-## Changing the engine guards
+## Changing the patches
 
-`Engine/` (`MeitouPathfinding.Engine.dll`) patches MeitouClient's path search and must leave every answer exactly as the game's own. A change
-there needs the tests (`tests/MeitouPathfinding.Tests`, which compare every guarded answer with the unguarded one) and, where you can, the
-scratch lab's identity run (`PathfindingLab`, command `engine`).
+`Engine/` (`MeitouPathfinding.Engine.dll`) holds the Harmony patches on MeitouClient: the walker fixes and the hazard layer. A change there needs
+the tests (`tests/MeitouPathfinding.Tests`), run against the newest MeitouClient.
 
-Both stay on through MeitouClient updates (2.3.0): a feature turns off only when something it needs is gone, and the guards check their answers
-when the search's code is not the known one (`Engine/Targets.cs`, `Engine/HazardLayer.cs`, `Engine/KnownPrints.cs`). When a new MeitouClient
-comes out nothing has to be done. To bring the known code up to date:
-
-1. Run `../PathfindingLab/Lab220/check-update.sh` (it takes the newest installed version, or the one you name). If it says *nothing the mod
-   relies on changed*, stop.
-2. Otherwise read every changed method and every new or missing reader it prints. Ask of each: does the search still visit the same polygons
-   in the same order at the same costs, and does everything that reads the search's scratch still get what a real search would have left? If
-   not, change the guards or the layer first.
-3. Only then write the new table with `check-update.sh --write` and run the tests and the lab's identity runs on that version. A table written
-   without reading the changes switches off the check that would have caught a wrong answer.
+The patches stay on through MeitouClient updates: a feature turns off only when something it needs is gone (`Engine/Targets.cs`,
+`Engine/HazardLayer.cs`, `Engine/KnownPrints.cs`). When a new MeitouClient comes out nothing has to be done as long as no notice appears. To
+bring the known code up to date, run the tests on it, read the game methods the failed checks name as changed, change the layer if one now does
+something else, and only then write the new table by running the tests with `MEITOU_PRINTS=1`.
 
 ## What a pull request should include
 

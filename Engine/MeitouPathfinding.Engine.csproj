@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- MeitouPathfinding's engine guards (1.2.0): the region guard and the search memo, Harmony patches on MeitouClient's navmesh search that
-       change no answer. A library of its own so the mod and the scratch lab (../../PathfindingLab) run the same code. Built like the mod:
+  <!-- MeitouPathfinding's Harmony patches on MeitouClient: the walker fixes (1.3.0) and the hazard layer (2.1.0). A library of its own so the mod and the scratch lab (../../PathfindingLab) run the same code. Built like the mod:
        against the release's reference package by default, or an installed MeitouClient release folder (-p:MeitouGameDir=...). Shipped next
        to MeitouPathfinding.dll in the mod folder (listed in meitou.json's assemblies). -->
 
@@ -9,7 +8,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>MeitouPathfinding.Engine</AssemblyName>
     <RootNamespace>MeitouPathfinding.Engine</RootNamespace>
-    <Version>2.3.0</Version>
+    <Version>2.4.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -20,7 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup Condition="'$(MeitouGameDir)' == ''">
-    <PackageReference Include="Meitou.References" Version="0.49.1" />
+    <PackageReference Include="Meitou.References" Version="0.55.0" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(MeitouGameDir)' != ''">

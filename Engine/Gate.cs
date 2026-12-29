@@ -13,12 +13,9 @@ namespace MeitouPathfinding.Engine;
 /// What the mod reads of the running MeitouClient at start (2.3.0: none of it asks for a checked version or turns a part off because code changed):
 /// <list type="bullet">
 /// <item>the <b>link check</b> (<see cref="MissingFrom"/>): whether the game still has every member a part's hooks use;</item>
-/// <item>the <b>readers</b> (<see cref="Reading"/>): the game's methods that read the search scratch, so that one the guards do not know is hooked
-/// too;</item>
 /// <item>a method's <b>canonical fingerprint</b>: its whole instruction list, each operand resolved to a name (types, members and strings by
 /// name, branch targets as instruction numbers), with the compiler's closure and state-machine numbers dropped, hashed. Two versions give the
-/// same fingerprint exactly when the method does the same thing with the same members. It tells whether code changed, which decides whether the
-/// guards check their answers while running, and fills the log.</item>
+/// same fingerprint exactly when the method does the same thing with the same members. It tells whether code changed, for the log.</item>
 /// </list>
 /// </summary>
 public static class Gate
@@ -31,8 +28,8 @@ public static class Gate
     static readonly Dictionary<MethodBase, string> s_prints = [];
     static readonly Lock s_lock = new();
     static readonly Regex Generated = new(@"(<>c__DisplayClass|<>9__|b__|d__|g__[A-Za-z0-9_]+\|)\d+(_\d+)?", RegexOptions.Compiled);
-    static long s_printTicks, s_readerTicks;
-    static int s_printed, s_scanned;
+    static long s_printTicks;
+    static int s_printed;
 
     /// <summary>The fingerprint of <paramref name="method"/>'s body (computed once per method and process).</summary>
     public static string Fingerprint(MethodBase method)
@@ -98,7 +95,7 @@ public static class Gate
 
     readonly record struct Instruction(int At, string Op, string Operand, int[]? Targets);
 
-    /// <summary>One instruction's place, opcode and operand kind, without resolving its token (the reader list's fast scan).</summary>
+    /// <summary>One instruction's place, opcode and operand kind, without resolving its token.</summary>
     readonly record struct Raw(int At, OpCode Op, int OperandAt, int Length);
 
     static List<Raw> Walk(byte[] il)
@@ -194,118 +191,6 @@ public static class Gate
         return t.IsConstructedGenericType ? own + "<" + string.Join(",", t.GetGenericArguments().Select(TypeName)) + ">" : own;
     }
 
-    /// <summary>A method of the game as the reader list names it: "Type.Name(parameters)", closure numbers dropped.</summary>
-    static string Caller(MethodBase m) =>
-        Generated.Replace($"{TypeName(m.DeclaringType)}.{m.Name}({string.Join(",", m.GetParameters().Select(p => TypeName(p.ParameterType)))})", "$1#");
-
-    #endregion
-
-    #region Reader list
-
-    static string[]? s_readers;
-    static List<(MethodBase Method, string Member)> s_reading = [];
-
-    /// <summary>The methods behind <see cref="Readers"/>, each with the member it touches ("NavQuery.LastSearchReached").</summary>
-    public static IReadOnlyList<(MethodBase Method, string Member)> Reading
-    {
-        get
-        {
-            _ = Readers;
-            return s_reading;
-        }
-    }
-
-    /// <summary>The key of <paramref name="m"/>'s line for <paramref name="member"/> in the reader list.</summary>
-    public static string Line(MethodBase m, string member) => $"{Caller(m)} -> {member}";
-
-    /// <summary>The game's methods that call one of <paramref name="methods"/>.</summary>
-    public static List<MethodBase> Callers(IEnumerable<MethodBase> methods)
-    {
-        var tokens = methods.ToDictionary(m => m.MetadataToken, _ => "");
-        return [.. Touching(tokens, out _).Select(t => t.Method).Distinct()];
-    }
-
-    /// <summary>The members the reader list watches: NavQuery's search entries and scratch readers, the scratch and its flags, the memory.</summary>
-    static readonly (Type Type, string Name, bool Field)[] Watched =
-    [
-        (typeof(NavQuery), "LastSearchReached", false), (typeof(NavQuery), "LastSearchReachedRanges", false),
-        (typeof(NavQuery), "get_LastSearchExhaustive", false), (typeof(NavQuery), "AddReachedByFailed", false),
-        (typeof(NavQuery), "AddZonesOfLastSearch", false), (typeof(NavQuery), "FindCorridor", false), (typeof(NavQuery), "TryFindCorridor", false),
-        (typeof(NavQuery), "FindPathToward", false), (typeof(NavQuery), "FindPath", false), (typeof(NavQuery), "Search", false),
-        (typeof(NavQuery), "s_searchScratch", true), (typeof(NavmeshWalkability), "_unreachable", true), (typeof(NavmeshWalkability), "Remember", false),
-    ];
-
-    /// <summary>
-    /// The reader list of the running game, sorted: one "Caller -> Member" line per method of the game's simulation that calls, loads or takes
-    /// the address of a watched member (the scratch's Exhaustive and HitLimit fields included). Read once per process; an error gives
-    /// ["unreadable: ..."], which no set has.
-    /// </summary>
-    public static IReadOnlyList<string> Readers
-    {
-        get
-        {
-            lock (s_lock)
-            {
-                if (s_readers is not null) return s_readers;
-            }
-            long t0 = Stopwatch.GetTimestamp();
-            string[] readers;
-            int scanned = 0;
-            try
-            {
-                readers = ScanReaders(out scanned);
-            }
-            catch (Exception e)
-            {
-                readers = ["unreadable: " + e.GetType().Name];
-            }
-            lock (s_lock)
-            {
-                s_readers ??= readers;
-                s_readerTicks = Stopwatch.GetTimestamp() - t0;
-                s_scanned = scanned;
-                return s_readers;
-            }
-        }
-    }
-
-    static string[] ScanReaders(out int scanned)
-    {
-        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        var module = typeof(NavQuery).Module;
-        var watched = new Dictionary<int, string>();
-        foreach (var (type, name, field) in Watched)
-        {
-            if (field) { if (type.GetField(name, all) is { } f) watched[f.MetadataToken] = $"{type.Name}::{name}"; }
-            else foreach (var m in type.GetMethods(all).Where(m => m.Name == name)) watched[m.MetadataToken] = $"{type.Name}.{name}";
-        }
-        if (typeof(NavQuery).GetNestedType("CorridorSearch", all) is { } scratch)
-            foreach (var f in scratch.GetFields(all).Where(f => f.Name is "Exhaustive" or "HitLimit")) watched[f.MetadataToken] = $"CorridorSearch::{f.Name}";
-
-        var touching = Touching(watched, out scanned);
-        s_reading = touching;
-        return [.. new SortedSet<string>(touching.Select(t => Line(t.Method, t.Member)), StringComparer.Ordinal)];
-    }
-
-    static List<(MethodBase Method, string Member)> Touching(Dictionary<int, string> watched, out int scanned)
-    {
-        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        var found = new List<(MethodBase, string)>();
-        scanned = 0;
-        foreach (var type in typeof(NavQuery).Module.GetTypes())
-            foreach (var m in type.GetMethods(all).Cast<MethodBase>().Concat(type.GetConstructors(all)))
-            {
-                if (m.GetMethodBody()?.GetILAsByteArray() is not { } il) continue;
-                scanned++;
-                foreach (var x in Walk(il))
-                {
-                    if (x.Op.OperandType is not (OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineTok)) continue;
-                    if (watched.TryGetValue(BitConverter.ToInt32(il, x.OperandAt), out var member)) found.Add((m, member));
-                }
-            }
-        return found;
-    }
-
     #endregion
 
     #region Link check
@@ -369,9 +254,7 @@ public static class Gate
         lock (s_lock)
         {
             double ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
-            return $"start check: {s_printed} methods fingerprinted in {ms(s_printTicks).ToString("0.0", CultureInfo.InvariantCulture)} ms, "
-                + $"{s_scanned} methods scanned for the reader list ({s_readers?.Length ?? 0} lines) in "
-                + $"{ms(s_readerTicks).ToString("0.0", CultureInfo.InvariantCulture)} ms";
+            return $"start check: {s_printed} methods fingerprinted in {ms(s_printTicks).ToString("0.0", CultureInfo.InvariantCulture)} ms";
         }
     }
 

@@ -13,6 +13,19 @@ using Meitou.Simulation.Population;
 
 namespace MeitouPathfinding.Engine;
 
+/// <summary>The hazard layer's state after install.</summary>
+public enum LayerState
+{
+    /// <summary>Not installed.</summary>
+    Off,
+    /// <summary>Installed and running.</summary>
+    Active,
+    /// <summary>Left out at start: something it hooks into is gone or no longer fits, or a patch failed.</summary>
+    Refused,
+    /// <summary>Turned off while running, after repeated faults.</summary>
+    Faulted,
+}
+
 /// <summary>
 /// The hazard layer's settings (2.1.0; the host's, sent as the <c>hazard-tuning</c> command). <see cref="Town"/> multiplies the cost inside a
 /// hostile town site, <see cref="Acid"/> the cost of deep water in an acidic-water region (on top of the walker's own water cost); <see cref="Cap"/>
@@ -233,8 +246,8 @@ public sealed class HazardContext(HazardSnapshot snapshot, int faction, bool imm
 }
 
 /// <summary>
-/// The hazard state one search runs under: the sites it counts (after the pre-test and the exemptions) and whether acid counts. Also the memo
-/// key's hazard part: equal states give equal costs, whoever asks.
+/// The hazard state one search runs under: the sites it counts (after the pre-test and the exemptions) and whether acid counts. Equal states give
+/// equal costs, whoever asks.
 /// </summary>
 public sealed class HazardKey(HazardSettings settings, HazardGeometry geometry, int[] sites, bool acid) : IEquatable<HazardKey>
 {
@@ -316,17 +329,17 @@ sealed class PolygonTable
 
 /// <summary>
 /// The hazard layer's targets: the methods it patches and the anchors it reads, with the fingerprints of the MeitouClient version they were read
-/// on. Since 2.3.0 each is found by name and by what the layer needs of it; changed code only fills the log line. TryCross, LongRoute and the
-/// road walks may be gone (the layer then leaves their part out).
+/// on. Each is found by what the layer needs of it (2.3.0), the search's own steps under another name too (2.4.0); changed code only fills the log
+/// line. TryCross, LongRoute and the road walks may be gone (the layer then leaves their part out).
 /// </summary>
-public sealed record HazardTargetSet(string Versions, TargetSpec Expand, TargetSpec Relax, TargetSpec TryCross, TargetSpec FindCorridor, TargetSpec Search,
-    TargetSpec Answer, TargetSpec LongRoute, TargetSpec Exact, TargetSpec[] Roads, TargetSpec[] Anchors)
+public sealed record HazardTargetSet(string Versions, TargetSpec Expand, TargetSpec Relax, TargetSpec TryCross, TargetSpec Search, TargetSpec Answer,
+    TargetSpec LongRoute, TargetSpec[] Roads, TargetSpec[] Anchors)
 {
     /// <summary>Each target's canonical fingerprint on the set's version, by <see cref="TargetSpec.ToString"/> (2.1.1).</summary>
     public IReadOnlyDictionary<string, string> Prints { get; init; } = new Dictionary<string, string>();
 
     /// <summary>Every target: the patched ones and the anchors.</summary>
-    public IEnumerable<TargetSpec> All => [Expand, Relax, TryCross, FindCorridor, Search, Answer, LongRoute, Exact, .. Roads, .. Anchors];
+    public IEnumerable<TargetSpec> All => [Expand, Relax, TryCross, Search, Answer, LongRoute, .. Roads, .. Anchors];
 }
 
 /// <summary>The hazard layer's targets (fingerprints: <see cref="KnownPrints"/>).</summary>
@@ -341,23 +354,24 @@ public static class HazardTargets
     /// functions the transpilers read around (not patched): Factor's and TravelFactor's code is what the layer multiplies.
     /// </summary>
     public static readonly HazardTargetSet Current = new(KnownPrints.Version,
-        new(Query, "Expand", ["CorridorSearch&", "Int32", "ZoneNavMesh", "Int32"], 165, true),
-        new(Query, "Relax", ["CorridorSearch&", "Int32", "ZoneNavMesh", "Int32", "NavRef", "Single"], 493, true),
-        new(Query, "TryCross", ["NavRef", "NavRef", "NavAgent", "Vector3", "Vector3&", "Single&"], 167, true),
-        Targets.FindCorridor, Targets.Search,
-        new(Paths, "Answer", ["PathRequest"], 479, true),
-        new(Walk, "LongRoute", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Boolean", "List`1"], 453, true),
-        new(Walk, "Exact", ["NavQuery", "Vector3", "Vector3", "NavAgent", "Boolean"], 254, true),
+        new(Query, "Expand", ["CorridorSearch&", "Int32", "ZoneNavMesh", "Int32"], true),
+        new(Query, "RelaxPortal", ["CorridorSearch&", "Int32", "NavRef", "Single", "Int32", "Byte", "Vector3", "Vector3", "GateSearchCache"], true),
+        new(Query, "TryCross", ["NavRef", "NavRef", "NavAgent", "Vector3", "Vector3&", "Single&"], true),
+        new(Query, "RunSearch", ["NavRef", "Vector3", "NavRef", "Vector3", "NavAgent", "String", "Int64", "GateSearchCache", "SearchScratch&"], true),
+        new(Paths, "Answer", ["PathRequest"], true),
+        new(Walk, "LongRoute", ["NavWorld", "Vector3", "Vector3", "NavAgent", "Boolean", "List`1"], true),
         [
-            new(Walk, "ContinueRoad", ["Vector3", "Vector3", "RoadWaypoint[]", "Int32", "RoadExitProof", "NavAgent"], 550, true),
+            new(Walk, "ContinueRoad", ["Vector3", "Vector3", "RoadWaypoint[]", "Int32", "RoadExitProof", "NavAgent"], true),
             new(Walk, "WalkRoadWaypoints", ["NavWorld&", "Vector3", "Vector3", "RoadWaypoint[]", "Int32", "NavAgent", "Boolean", "Boolean", "Int32",
-                "RoadExitProof"], 1303, true),
+                "RoadExitProof"], true),
         ],
         [
-            new(Query, "Factor", ["Byte", "NavAgent"], 33, false),
-            new(Query, "TravelFactor", ["NavRef", "NavAgent"], 38, false),
-            new(Query, "FindPathToward", ["Vector3", "Vector3", "NavAgent"], 107, false),
-            new(Walk, "Exact", ["NavWorld", "Vector3", "Vector3", "NavAgent"], 24, false),
+            new(Query, "Factor", ["Byte", "NavAgent"], false),
+            new(Query, "TravelFactor", ["NavRef", "NavAgent"], false),
+            new(Query, "Relax", ["CorridorSearch&", "Int32", "ZoneNavMesh", "Int32", "NavRef", "Single"], false),
+            new(Query, "Search", ["CorridorSearch&", "NavRef", "Int64", "GateSearchCache"], false),
+            new(Query, "TryFindCorridor", ["Vector3", "Vector3", "NavAgent", "Func`2", "NavRef&", "Corridor&"], false),
+            new(Query, "FindPathToward", ["Vector3", "Vector3", "NavAgent"], false),
         ])
     {
         Prints = KnownPrints.Hazard,
@@ -367,18 +381,22 @@ public static class HazardTargets
 /// <summary>The hazard layer's counters (this session, every world).</summary>
 public readonly record struct HazardCounters(
     long Requests, long RequestsWithContext, long LeftPlayer, long LeftSquad, long LeftAnimal, long LeftUnknown,
-    long Searches, long SearchesTouched, long SearchesTowns, long SearchesAcid, long SkippedPreTest, long SkippedLong, long SkippedNearest,
+    long Searches, long SearchesTouched, long SearchesTowns, long SearchesAcid, long SkippedPreTest, long SkippedLong,
     long Detours, long Capped, long LimitCuts, long FallbackRuns, long FallbackFound, long Snapshots, double SnapshotMs, long Tables, long TablePolygons,
-    double TableMs, long MemoHitsKeyed, long Faults);
+    double TableMs, long Faults);
 
 /// <summary>
 /// The hazard layer (2.1.0): NPC paths avoid hostile placed towns and acidic deep water by a cost factor, never forbidding a way. Transpilers on
-/// NavQuery.Expand and Relax (their one Factor call) and TryCross (its one TravelFactor call) multiply the polygon's cost factor by its hazard
-/// factor; a prefix on the 8-argument FindCorridor decides each search's hazard state (the pre-test); PathService.Answer's prefix and finalizer
-/// put the request's context in a thread-static slot; searches inside LongRoute and the road walks, nearest-point searches and searches with
-/// closed doors (the gate pass) are left alone. The fallback: when the layer touched one of an exact search's corridor searches and the iteration
-/// limit cut it short, and the exact search found nothing, it is run again at the game's own costs, so the layer never decides whether a goal is
-/// reachable (nor what the game's unreachable memory stores).
+/// NavQuery.Expand and RelaxPortal (their one Factor call) and TryCross (its one TravelFactor call) multiply the polygon's cost factor by its
+/// hazard factor; a prefix on RunSearch, which every search goes through, decides its hazard state (the pre-test); PathService.Answer's prefix and
+/// finalizer put the request's context in a thread-static slot; searches inside LongRoute and the road walks, those with a deadline (a client's
+/// proposal), with closed doors or with a portal cache (the gate pass) are left alone.
+/// <para>The layer never decides whether a goal is reachable. A costed search that explored all it could reach covered the same ground as one at
+/// the game's costs, so it fails exactly when that one does, and the nearest point the game then reads from its tree is the same (by a way round
+/// the hazards). One the iteration limit cut short covered other ground, so it is run again at once at the game's own costs
+/// (<see cref="SearchPostfix"/>): what the game reads afterwards (the path, the tree of a failed search, the ground its unreachable memory keeps)
+/// is then its own. Up to 2.3.0 the whole exact search was run again instead, and nearest-point searches were left alone; since MeitouClient
+/// 0.55.0 the game answers a failed search's nearest point from that search's tree (2.4.0).</para>
 /// </summary>
 public static class HazardLayer
 {
@@ -393,12 +411,11 @@ public static class HazardLayer
 
     static volatile bool s_on;
     static bool s_installed;
-    static GuardState s_state = GuardState.Off;
+    static LayerState s_state = LayerState.Off;
     static string? s_why;
     static Action<string> s_log = _ => { };
-    static Func<object, int>? s_iterationsOf;
-    static int s_maxIterations = 100_000;
-    static MethodInfo? s_exact, s_expand, s_relax, s_cross;
+    static Func<bool>? s_hitLimit;
+    static MethodInfo? s_search, s_expand, s_relax, s_cross;
     static int s_faultLogged;
 
     /// <summary>The target set in use, or null.</summary>
@@ -408,16 +425,10 @@ public static class HazardLayer
     public static IReadOnlyList<string> Changed { get; private set; } = [];
 
     /// <summary>The layer's state: Active (installed, follows the world's tuning), Refused (something it needs is gone or no longer fits), Faulted (3 faults), Off.</summary>
-    public static (GuardState State, string? Why) State => (s_state, s_why);
+    public static (LayerState State, string? Why) State => (s_state, s_why);
 
     /// <summary>Whether the layer runs (installed and not faulted).</summary>
     public static bool Running => s_on;
-
-    /// <summary>
-    /// The iteration limit of the running game's search (100,000). 0 when the game no longer tells it, or a search's iterations: every touched
-    /// search then counts as cut short, so a goal not found is always asked again at the game's own costs.
-    /// </summary>
-    public static int MaxIterations => s_maxIterations;
 
     /// <summary>
     /// The lab's context for searches asked outside PathService.Answer (the identity and thread proofs ask the navmesh directly); null in the
@@ -429,11 +440,11 @@ public static class HazardLayer
 
     [ThreadStatic] static HazardContext? t_context;
     [ThreadStatic] static HazardKey? t_search;
+    [ThreadStatic] static NavWorld? t_world;
     [ThreadStatic] static int t_long;
     [ThreadStatic] static int t_suppress;
-    [ThreadStatic] static bool t_exactCut;
+    [ThreadStatic] static bool t_cut;
     [ThreadStatic] static bool t_met;
-    [ThreadStatic] static int t_iterations;
     [ThreadStatic] static PolygonTable? t_lastTable;
     [ThreadStatic] static ZoneNavMesh? t_lastMesh;
 
@@ -443,8 +454,8 @@ public static class HazardLayer
     // ---- counters ----
 
     static long s_requests, s_withContext, s_leftPlayer, s_leftSquad, s_leftAnimal, s_leftUnknown, s_searches, s_touched, s_towns, s_acid,
-        s_skipPre, s_skipLong, s_skipNearest, s_detours, s_capped, s_limitCuts, s_fallbackRuns, s_fallbackFound, s_snapshots, s_snapshotTicks,
-        s_tablesBuilt, s_tablePolygons, s_tableTicks, s_memoKeyed, s_faults;
+        s_skipPre, s_skipLong, s_detours, s_capped, s_limitCuts, s_fallbackRuns, s_fallbackFound, s_snapshots, s_snapshotTicks,
+        s_tablesBuilt, s_tablePolygons, s_tableTicks, s_faults;
 
     /// <summary>Hook runs by name (the tests' proof that every installed patch executes).</summary>
     internal static readonly Dictionary<string, long> HookRuns = [];
@@ -457,12 +468,8 @@ public static class HazardLayer
         lock (HookRuns) HookRuns[key] = HookRuns.GetValueOrDefault(key) + 1;
     }
 
-    /// <summary>Tests only: leaves the hazard state out of the memo key (to show what it prevents).</summary>
-    internal static bool KeyDisabled;
-
     /// <summary>
-    /// Tests only: the lab's layer without the fallback (to reproduce the false Unreachable it prevents): no rerun, and the nearest-point search
-    /// costed too.
+    /// Tests only: the layer without the fallback (to reproduce the false Unreachable it prevents): a search cut at the limit is not run again.
     /// </summary>
     internal static bool NoFallback;
 
@@ -471,15 +478,24 @@ public static class HazardLayer
     {
         if (Set is not null) return;
         s_installed = false;
-        (s_state, s_why) = (GuardState.Off, null);
+        (s_state, s_why) = (LayerState.Off, null);
+    }
+
+    /// <summary>Tests only: takes the patches off again.</summary>
+    internal static void UninstallForTests(Harmony harmony)
+    {
+        harmony.UnpatchAll(harmony.Id);
+        Set = null;
+        s_on = false;
+        ResetInstallForTests();
     }
 
     public static HazardCounters Counters => new(
         Read(ref s_requests), Read(ref s_withContext), Read(ref s_leftPlayer), Read(ref s_leftSquad), Read(ref s_leftAnimal), Read(ref s_leftUnknown),
-        Read(ref s_searches), Read(ref s_touched), Read(ref s_towns), Read(ref s_acid), Read(ref s_skipPre), Read(ref s_skipLong), Read(ref s_skipNearest),
+        Read(ref s_searches), Read(ref s_touched), Read(ref s_towns), Read(ref s_acid), Read(ref s_skipPre), Read(ref s_skipLong),
         Read(ref s_detours), Read(ref s_capped), Read(ref s_limitCuts), Read(ref s_fallbackRuns), Read(ref s_fallbackFound), Read(ref s_snapshots),
         Read(ref s_snapshotTicks) * 1000.0 / Stopwatch.Frequency, Read(ref s_tablesBuilt), Read(ref s_tablePolygons),
-        Read(ref s_tableTicks) * 1000.0 / Stopwatch.Frequency, Read(ref s_memoKeyed), Read(ref s_faults));
+        Read(ref s_tableTicks) * 1000.0 / Stopwatch.Frequency, Read(ref s_faults));
 
     static long Read(ref long v) => Interlocked.Read(ref v);
 
@@ -492,22 +508,19 @@ public static class HazardLayer
             ["hazard.requests"] = c.Requests, ["hazard.requestsWithContext"] = c.RequestsWithContext,
             ["hazard.leftPlayer"] = c.LeftPlayer, ["hazard.leftSquad"] = c.LeftSquad, ["hazard.leftAnimal"] = c.LeftAnimal, ["hazard.leftUnknown"] = c.LeftUnknown,
             ["hazard.searches"] = c.Searches, ["hazard.touched"] = c.SearchesTouched, ["hazard.touchedTowns"] = c.SearchesTowns, ["hazard.touchedAcid"] = c.SearchesAcid,
-            ["hazard.skippedPreTest"] = c.SkippedPreTest, ["hazard.skippedLong"] = c.SkippedLong, ["hazard.skippedNearest"] = c.SkippedNearest,
+            ["hazard.skippedPreTest"] = c.SkippedPreTest, ["hazard.skippedLong"] = c.SkippedLong,
             ["hazard.detours"] = c.Detours, ["hazard.capped"] = c.Capped, ["hazard.limitCuts"] = c.LimitCuts,
             ["hazard.fallbackRuns"] = c.FallbackRuns, ["hazard.fallbackFound"] = c.FallbackFound, ["hazard.snapshots"] = c.Snapshots,
-            ["hazard.tables"] = c.Tables, ["hazard.tablePolygons"] = c.TablePolygons, ["hazard.memoHitsKeyed"] = c.MemoHitsKeyed, ["hazard.faults"] = c.Faults,
+            ["hazard.tables"] = c.Tables, ["hazard.tablePolygons"] = c.TablePolygons, ["hazard.faults"] = c.Faults,
         };
     }
 
     public static void ResetCounters()
     {
         s_requests = s_withContext = s_leftPlayer = s_leftSquad = s_leftAnimal = s_leftUnknown = 0;
-        s_searches = s_touched = s_towns = s_acid = s_skipPre = s_skipLong = s_skipNearest = s_detours = s_capped = s_limitCuts = 0;
-        s_fallbackRuns = s_fallbackFound = s_memoKeyed = 0;
+        s_searches = s_touched = s_towns = s_acid = s_skipPre = s_skipLong = s_detours = s_capped = s_limitCuts = 0;
+        s_fallbackRuns = s_fallbackFound = 0;
     }
-
-    /// <summary>The memo key's hazard part for the search running on this thread (null: the layer leaves it alone, so the key is 2.0.0's).</summary>
-    public static object? KeyNow => KeyDisabled ? null : t_search;
 
     // ---- install ----
 
@@ -536,21 +549,21 @@ public static class HazardLayer
     {
         if (Gate.MissingFrom(typeof(HazardLayer), [.. Hooks]) is { } gone) return gone;
 
-        var corridor = Targets.Check(set.FindCorridor);
-        var expand = Targets.Find(set.Expand, m => MeshArg(m) >= 0);
-        var relax = Targets.Find(set.Relax, m => !m.IsStatic && m.GetParameters().Count(p => p.ParameterType == typeof(NavRef)) == 1);
+        // The search's own steps are found by what they do when the game has renamed or split them (0.55.0 did both).
+        var search = Targets.Find(set.Search, IsSearch, anyName: true);
+        var expand = Targets.Find(set.Expand, m => MeshArg(m) >= 0 && CostCalls(m, "Factor") > 0, anyName: true);
+        var relax = Targets.Find(set.Relax, m => m.GetParameters().Count(p => p.ParameterType == typeof(NavRef)) == 1 && CostCalls(m, "Factor") > 0, anyName: true);
         var answer = Targets.Find(set.Answer, m => Targets.IndexOf(m, typeof(PathRequest)) >= 0);
-        var exact = Targets.Find(set.Exact, m => m.ReturnType == typeof(PathResult) && Targets.IndexOf(m, typeof(NavQuery)) >= 0);
-        if (new[] { corridor, expand, relax, answer, exact }.FirstOrDefault(t => !t.Ok) is { } bad) return bad.Problem;
+        if (new[] { search, expand, relax, answer }.FirstOrDefault(t => !t.Ok) is { } bad) return bad.Problem;
         if (Costs(expand.Method!, "Factor") is { } noExpand) return noExpand;
         if (Costs(relax.Method!, "Factor") is { } noRelax) return noRelax;
 
-        // Without these the layer still works: a short cut across two polygons then costs what the game says, a search whose iterations are not
-        // told counts as cut short (MaxIterations), and the long routes' legs count the hazards too.
+        // Without these the layer still works: the long routes' legs then count the hazards too, a short cut across two polygons costs what the
+        // game says, and every failed search counts as cut short when the game no longer tells which were.
         var left = new List<string>();
-        var search = Targets.Find(set.Search, m => Access.IterationsOf(m) is not null);
+        s_hitLimit = HitLimitReader();
+        if (s_hitLimit is null) left.Add("the game's note that a search ran to the limit is gone");
         var cross = Targets.Find(set.TryCross, m => !m.IsStatic && m.GetParameters().Count(p => p.ParameterType == typeof(NavRef)) == 2);
-        if (!search.Ok) left.Add(search.Problem!);
         string? noCross = cross.Problem ?? Costs(cross.Method!, "TravelFactor");
         if (noCross is not null) left.Add(noCross);
         var roads = new List<MethodBase>();
@@ -561,22 +574,17 @@ public static class HazardLayer
             else left.Add(found.Problem!);
         }
 
-        s_iterationsOf = search.Ok ? Access.IterationsOf(Targets.Method(search)) : null;
-        s_maxIterations = s_iterationsOf is null ? 0 : Access.Number("MaxIterations") ?? 0;
-        s_exact = Targets.Method(exact);
-        (s_expand, s_relax, s_cross) = (Targets.Method(expand), Targets.Method(relax), noCross is null ? Targets.Method(cross) : null);
+        (s_search, s_expand, s_relax, s_cross) = (Targets.Method(search), Targets.Method(expand), Targets.Method(relax), noCross is null ? Targets.Method(cross) : null);
         harmony.Patch(s_expand, transpiler: Hook(nameof(ExpandTranspiler)));
         harmony.Patch(s_relax, transpiler: Hook(nameof(RelaxTranspiler)));
         if (s_cross is not null) harmony.Patch(s_cross, transpiler: Hook(nameof(CrossTranspiler)));
-        harmony.Patch(corridor.Method, prefix: Hook(nameof(CorridorPrefix), Priority.First + 100), postfix: Hook(nameof(CorridorPostfix), Priority.Normal));
-        if (search.Ok) harmony.Patch(search.Method, postfix: Hook(nameof(SearchPostfix), Priority.Normal));
+        harmony.Patch(s_search, prefix: Hook(nameof(SearchPrefix)), postfix: Hook(nameof(SearchPostfix)));
         harmony.Patch(answer.Method, prefix: Hook(nameof(AnswerPrefix)), finalizer: Hook(nameof(AnswerFinalizer)));
         foreach (var road in roads) harmony.Patch(road, prefix: Hook(nameof(LongPrefix)), finalizer: Hook(nameof(LongFinalizer)));
-        harmony.Patch(s_exact, prefix: Hook(nameof(ExactPrefix)), postfix: Hook(nameof(ExactPostfix), Priority.Low));
 
         Set = set;
         Changed = Targets.Changed(set.All, set.Prints);
-        (s_state, s_why) = (GuardState.Active, null);
+        (s_state, s_why) = (LayerState.Active, null);
         s_on = true;
         s_log($"hazard layer: installed ({Targets.Say(Changed)}{(Changed.Count > 0 ? ", the layer stays on" : "")}"
             + $"{(left.Count > 0 ? "; done without: " + string.Join(", ", left) : "")}); it acts when the world's hazard tuning switches it on.");
@@ -586,18 +594,45 @@ public static class HazardLayer
     /// <summary>Every hook, for the link check.</summary>
     static readonly string[] Hooks =
     [
-        nameof(AnswerPrefix), nameof(AnswerFinalizer), nameof(LongPrefix), nameof(LongFinalizer), nameof(CorridorPrefix), nameof(SearchPostfix),
-        nameof(CorridorPostfix), nameof(ExactPrefix), nameof(ExactPostfix), nameof(ScaleExpand), nameof(ScaleRelax), nameof(ScaleCross),
+        nameof(AnswerPrefix), nameof(AnswerFinalizer), nameof(LongPrefix), nameof(LongFinalizer), nameof(SearchPrefix), nameof(SearchPostfix),
+        nameof(ScaleExpand), nameof(ScaleRelax), nameof(ScaleCross),
     ];
 
     /// <summary>Expand's mesh parameter, when the polygon (an int) comes right after it; or -1.</summary>
     static int MeshArg(MethodBase m) =>
         Targets.IndexOf(m, typeof(ZoneNavMesh)) is >= 0 and var i && m.GetParameters() is var p && i + 1 < p.Length && p[i + 1].ParameterType == typeof(int) ? i : -1;
 
+    /// <summary>
+    /// Whether <paramref name="m"/> is the search every corridor goes through: it gives the last node (an int) and has, by name, what the pre-test
+    /// and the fallback read. The names are what Harmony hands the hook its arguments by, so more or reordered parameters do no harm.
+    /// </summary>
+    static bool IsSearch(MethodInfo m)
+    {
+        bool Has(string name, Type? type) => m.GetParameters().Any(p => p.Name == name && (type is null ? !p.ParameterType.IsValueType : p.ParameterType == type));
+        return !m.IsStatic && m.ReturnType == typeof(int) && Has("start", typeof(NavRef)) && Has("startPoint", typeof(Vector3)) && Has("goal", typeof(NavRef))
+            && Has("goalPoint", typeof(Vector3)) && Has("agent", typeof(NavAgent)) && Has("startDoor", typeof(string))
+            && Has("deadline", typeof(long)) && Has("cache", null);
+    }
+
+    /// <summary>Reads whether the last search on this thread ran to the iteration limit without its goal; null when the game keeps no such note.</summary>
+    static Func<bool>? HitLimitReader()
+    {
+        const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        if (typeof(NavQuery).GetField("s_searchScratch", any) is not { IsStatic: true } scratch) return null;
+        if (scratch.FieldType.GetField("HitLimit", any) is not { } hit || hit.FieldType != typeof(bool)) return null;
+        var read = new DynamicMethod("HitLimit", typeof(bool), [], typeof(NavQuery), true);
+        var il = read.GetILGenerator();
+        il.Emit(OpCodes.Ldsfld, scratch);
+        il.Emit(OpCodes.Ldfld, hit);
+        il.Emit(OpCodes.Ret);
+        return read.CreateDelegate<Func<bool>>();
+    }
+
+    static int CostCalls(MethodBase m, string factor) => PatchProcessor.GetOriginalInstructions(m).Count(c => Asks(c, factor));
+
     /// <summary>Null when <paramref name="m"/> asks NavQuery.<paramref name="factor"/> for a cost exactly once, else what is wrong.</summary>
     static string? Costs(MethodBase m, string factor) =>
-        PatchProcessor.GetOriginalInstructions(m).Count(c => Asks(c, factor)) is var n and not 1
-            ? $"{m.DeclaringType?.Name}.{m.Name} asks for the ground's cost {n} times, not once" : null;
+        CostCalls(m, factor) is var n and not 1 ? $"{m.DeclaringType?.Name}.{m.Name} asks for the ground's cost {n} times, not once" : null;
 
     static bool Asks(CodeInstruction c, string factor) =>
         (c.opcode == OpCodes.Call || c.opcode == OpCodes.Callvirt) && c.operand is MethodInfo f && f.DeclaringType == typeof(NavQuery) && f.Name == factor
@@ -609,7 +644,7 @@ public static class HazardLayer
     static void Refuse(string why)
     {
         Set = null;
-        (s_state, s_why) = (GuardState.Refused, why);
+        (s_state, s_why) = (LayerState.Refused, why);
         s_on = false;
         s_log("hazard layer left out, NPC paths do not avoid hostile towns or acid water this session: " + why);
     }
@@ -623,7 +658,7 @@ public static class HazardLayer
         if (n < FaultLimit) return;
         if (s_on) s_log($"hazard layer turned off for the session: {n} faults, the last in {where}: {e.GetType().Name}");
         s_on = false;
-        (s_state, s_why) = (GuardState.Faulted, $"{n} faults, the last in {where}: {e.GetType().Name}");
+        (s_state, s_why) = (LayerState.Faulted, $"{n} faults, the last in {where}: {e.GetType().Name}");
     }
 
     internal static void ResetForTests()
@@ -633,7 +668,7 @@ public static class HazardLayer
         if (Set is not null)
         {
             s_on = true;
-            (s_state, s_why) = (GuardState.Active, null);
+            (s_state, s_why) = (LayerState.Active, null);
         }
     }
 
@@ -731,13 +766,12 @@ public static class HazardLayer
 
     // ---- the per-search decision (pre-test) and the limit-cut detection ----
 
-    static void CorridorPrefix(Vector3 __1, Vector3 __3, NavAgent __4, bool __5, long __7, MethodBase __originalMethod)
+    static void SearchPrefix(NavQuery __instance, Vector3 startPoint, Vector3 goalPoint, NavAgent agent, long deadline, object? cache, MethodBase __originalMethod)
     {
-        Ran(__originalMethod, nameof(CorridorPrefix));
+        Ran(__originalMethod, nameof(SearchPrefix));
         t_search = null;
-        t_iterations = -1;
+        t_cut = false;
         t_met = false;
-        SearchMemo.ClearLastHit();
         if ((t_context ?? LabContext) is not { } c || !s_on) return;
         try
         {
@@ -747,18 +781,14 @@ public static class HazardLayer
                 Interlocked.Increment(ref s_skipLong);
                 return;
             }
-            if (__5 && !NoFallback)
-            {
-                Interlocked.Increment(ref s_skipNearest);
-                return;
-            }
-            if (t_suppress > 0 || __4 is null || __4.DoorsClosed || __7 != 0) return;
-            t_search = Decide(c, __1, __3);
+            if (t_suppress > 0 || agent is null || agent.DoorsClosed || deadline != 0 || cache is not null) return;
+            t_search = Decide(c, startPoint, goalPoint);
             if (t_search is null)
             {
                 Interlocked.Increment(ref s_skipPre);
                 return;
             }
+            t_world = __instance.World;
             Interlocked.Increment(ref s_touched);
             if (t_search.Sites.Length > 0) Interlocked.Increment(ref s_towns);
             if (t_search.Acid) Interlocked.Increment(ref s_acid);
@@ -770,52 +800,53 @@ public static class HazardLayer
         }
     }
 
-    static void SearchPostfix(object __result, MethodBase __originalMethod)
+    /// <summary>
+    /// After a touched search that did not find its goal: when the iteration limit cut it short (the game's own note), it is run again at once at
+    /// the game's own costs, and that is the answer.
+    /// </summary>
+    static void SearchPostfix(NavQuery __instance, ref int __result, NavRef start, Vector3 startPoint, NavRef goal, Vector3 goalPoint, NavAgent agent,
+        string? startDoor, MethodBase __originalMethod)
     {
         Ran(__originalMethod, nameof(SearchPostfix));
-        if (t_search is null || s_iterationsOf is not { } read) return;
+        t_world = null;
+        if (t_search is not { } state) return;
         try
         {
-            t_iterations = read(__result);
+            if (__result >= 0)
+            {
+                if (t_met) Interlocked.Increment(ref s_detours);
+                return;
+            }
+            if (s_hitLimit?.Invoke() == false) return;
+            t_cut = true;
+            Interlocked.Increment(ref s_limitCuts);
+            if (NoFallback) return;
+
+            Interlocked.Increment(ref s_fallbackRuns);
+            t_suppress++;
+            try
+            {
+                __result = (int)s_search!.Invoke(__instance, [.. s_search.GetParameters().Select(p => p.Name switch
+                {
+                    "start" => start, "startPoint" => startPoint, "goal" => goal, "goalPoint" => goalPoint, "agent" => agent, "startDoor" => startDoor,
+                    _ => p.HasDefaultValue ? p.DefaultValue : p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : (object?)null,
+                })])!;
+            }
+            finally
+            {
+                t_suppress--;
+                (t_search, t_cut) = (state, true);
+            }
+            if (__result >= 0) Interlocked.Increment(ref s_fallbackFound);
         }
         catch (Exception e)
         {
-            Fault("the iteration reader", e);
+            Fault("the fallback's search", (e as TargetInvocationException)?.InnerException ?? e);
         }
     }
 
-    /// <summary>
-    /// After a touched corridor search: whether the iteration limit cut it short. The search ran: its own iteration count (Search's loop stops at
-    /// MaxIterations + 1, on every version). A memo hit (no search ran): the remembered search's count (the memo key holds the hazard state, so it
-    /// was a search under the same costs). Skipped by the region guard (neither): the goal is proven out of reach at any cost, not a limit cut.
-    /// </summary>
-    static void CorridorPostfix(NavQuery.Corridor? __result, MethodBase __originalMethod)
-    {
-        Ran(__originalMethod, nameof(CorridorPostfix));
-        if (t_search is null) return;
-        try
-        {
-            int iterations = t_iterations;
-            if (iterations < 0 && SearchMemo.LastHit is { } hit)
-            {
-                iterations = hit.Iterations;
-                Interlocked.Increment(ref s_memoKeyed);
-            }
-            if (iterations > MaxIterations || MaxIterations == 0)
-            {
-                t_exactCut = true;
-                Interlocked.Increment(ref s_limitCuts);
-            }
-            if (t_met && __result is not null) Interlocked.Increment(ref s_detours);
-        }
-        catch (Exception e)
-        {
-            Fault("the limit-cut check", e);
-        }
-    }
-
-    /// <summary>Whether the last corridor search on this thread was touched and cut short by the limit (the tests' view of the detection).</summary>
-    internal static bool LastCut => t_search is not null && (t_iterations > MaxIterations || t_iterations < 0 && SearchMemo.LastHit?.Iterations > MaxIterations);
+    /// <summary>Whether the last search on this thread was touched and cut short by the limit (the tests' view of the detection).</summary>
+    internal static bool LastCut => t_cut;
 
     /// <summary>Whether a search ran under a hazard state on this thread since the last request began (tests).</summary>
     internal static HazardKey? LastKey => t_search;
@@ -883,40 +914,6 @@ public static class HazardLayer
         return best;
     }
 
-    // ---- the fallback: the layer never decides whether a path is found ----
-
-    static void ExactPrefix(MethodBase __originalMethod)
-    {
-        Ran(__originalMethod, nameof(ExactPrefix));
-        if (t_suppress == 0) t_exactCut = false;
-    }
-
-    static void ExactPostfix(object? __instance, ref PathResult __result, object[] __args, MethodBase __originalMethod)
-    {
-        Ran(__originalMethod, nameof(ExactPostfix));
-        if (__result.Found || !t_exactCut || t_suppress > 0 || s_exact is null || NoFallback) return;
-        t_exactCut = false;
-        Interlocked.Increment(ref s_fallbackRuns);
-        t_suppress++;
-        try
-        {
-            __result = (PathResult)s_exact.Invoke(__instance, __args)!;
-            if (__result.Found) Interlocked.Increment(ref s_fallbackFound);
-        }
-        catch (TargetInvocationException e) when (e.InnerException is not null)
-        {
-            Fault("the fallback's exact search", e.InnerException);
-        }
-        catch (Exception e)
-        {
-            Fault("the fallback's exact search", e);
-        }
-        finally
-        {
-            t_suppress--;
-        }
-    }
-
     // ---- transpilers: exactly one call each, else the patch fails and the layer is refused ----
 
     static IEnumerable<CodeInstruction> ExpandTranspiler(IEnumerable<CodeInstruction> code, MethodBase original)
@@ -927,8 +924,8 @@ public static class HazardLayer
     }
 
     static IEnumerable<CodeInstruction> RelaxTranspiler(IEnumerable<CodeInstruction> code, MethodBase original) =>
-        After(code, "Factor", "Relax",
-            [CodeInstruction.LoadArgument(0), CodeInstruction.LoadArgument(Targets.IndexOf(original, typeof(NavRef)) + 1), CodeInstruction.Call(typeof(HazardLayer), nameof(ScaleRelax))]);
+        After(code, "Factor", "RelaxPortal",
+            [CodeInstruction.LoadArgument(Targets.IndexOf(original, typeof(NavRef)) + (original.IsStatic ? 0 : 1)), CodeInstruction.Call(typeof(HazardLayer), nameof(ScaleRelax))]);
 
     static IEnumerable<CodeInstruction> CrossTranspiler(IEnumerable<CodeInstruction> code, MethodBase original) =>
         After(code, "TravelFactor", "TryCross",
@@ -966,13 +963,13 @@ public static class HazardLayer
         }
     }
 
-    static float ScaleRelax(float factor, NavQuery q, NavRef to)
+    static float ScaleRelax(float factor, NavRef to)
     {
         if (CountHooks) Ran(s_relax, "Scale");
-        if (t_search is not { } k) return factor;
+        if (t_search is not { } k || t_world is not { } world) return factor;
         try
         {
-            return Final(k, factor, q.World.Mesh(to.Zone), to.Polygon);
+            return Final(k, factor, world.Mesh(to.Zone), to.Polygon);
         }
         catch (Exception e)
         {

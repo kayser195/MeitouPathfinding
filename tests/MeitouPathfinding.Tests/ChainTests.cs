@@ -153,20 +153,20 @@ static class ChainTests
             Frame(mod, world);
             c.That(!Engine.Walkers.TuningOf(world).BackOff && Engine.Walkers.TuningOf(world).Recover, "one switch off: that fix off, the others on");
         }),
-        ("chain: the walker rows sit beside the guards' rows, always shown", c =>
+        ("chain: the walker rows sit in one group, always shown", c =>
         {
             var mod = new Mod(new());
             string[] rows = ["WalkersInForce", "WalkerBackOffRow", "WalkerFollowersRow", "WalkerRecoverRow", "WalkerLongStepsRow", "WalkerFloorBandRow"];
-            var guards = mod.Group.Settings.First(s => s.Key == nameof(PathfindingSettings.EngineState));
+            const string soFar = "Walker fixes and hazards: so far";
             foreach (string key in rows)
             {
                 var row = mod.Group.Settings.First(s => s.Key == key);
-                c.That(row.SubGroup == guards.SubGroup && row.Visible && !row.Header, $"{key}: in '{guards.SubGroup}', visible, not a header");
+                c.That(row.SubGroup == soFar && row.Visible && !row.Header, $"{key}: in '{soFar}', visible, not a header");
                 c.That(row.Text.Length is > 0 and <= 70, $"{key}: a short text that fits its box", row.Text);
             }
-            c.That(!mod.Group.Settings.Any(s => s.SubGroup == guards.SubGroup && s.Header), "the group has no switch it folds under");
+            c.That(!mod.Group.Settings.Any(s => s.SubGroup == soFar && s.Header), "the group has no switch it folds under");
             var keys = mod.Group.Settings.Select(s => s.Key).ToList();
-            c.That(keys.IndexOf("WalkersInForce") == keys.IndexOf(nameof(PathfindingSettings.EngineState)) + 1, "right after the Guards row");
+            c.That(!keys.Any(k => k.StartsWith("Engine") || k is "SkipHopelessSearches" or "RememberRepeatedRequests"), "the engine guards' settings and rows are gone (2.4.0)");
             var snapshot = Engine.Walkers.Snapshot();
             foreach (string name in new[] { "installed.backoff", "world.backoff", "system.worldsReady", "system.commandsApplied", "system.lastTick",
                 "backoff.acted", "backoff.provisional", "backoff.asksHeld", "backoff.faults", "recover.acted", "recover.faults", "longsteps.acted",

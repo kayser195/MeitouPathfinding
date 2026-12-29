@@ -73,13 +73,13 @@ static class InForce
     /// The "Hostile towns and acid water so far" text (2.1.0): the layer's state and the tuning this host sent the world (null: none yet), then
     /// the NPC searches it touched, the detours, the fallback reruns, the false Unreachable answers they prevented, and faults.
     /// </summary>
-    public static string Hazards(HazardTuning? sent, (GuardState State, string? Why) state, HazardCounters c)
+    public static string Hazards(HazardTuning? sent, (LayerState State, string? Why) state, HazardCounters c)
     {
         string head = state.State switch
         {
-            GuardState.Refused => "off: does not fit this MeitouClient (see the log)",
-            GuardState.Faulted => "turned off for the session: " + state.Why,
-            GuardState.Off => "not installed",
+            LayerState.Refused => "off: does not fit this MeitouClient (see the log)",
+            LayerState.Faulted => "turned off for the session: " + state.Why,
+            LayerState.Off => "not installed",
             _ => sent is null ? "waiting for a world" : sent.Value.Describe(),
         };
         string share = c.Searches > 0 ? $" ({(100.0 * c.SearchesTouched / c.Searches).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} %)" : "";
@@ -88,9 +88,9 @@ static class InForce
     }
 
     /// <summary>The notice for a layer the settings want that is not running (refused at start or faulted), or null.</summary>
-    public static string? HazardNotice(HazardTuning wanted, (GuardState State, string? Why) state) =>
-        !wanted.On || state.State is not (GuardState.Refused or GuardState.Faulted) ? null
-            : state.State == GuardState.Refused ? Versions.DoesNotFit("hostile towns and acid water", "NPC paths are the game's own")
+    public static string? HazardNotice(HazardTuning wanted, (LayerState State, string? Why) state) =>
+        !wanted.On || state.State is not (LayerState.Refused or LayerState.Faulted) ? null
+            : state.State == LayerState.Refused ? Versions.DoesNotFit("hostile towns and acid water", "NPC paths are the game's own")
             : $"{Versions.Mod}: hostile towns and acid water off ({state.Why}). NPC paths are the game's own.";
 
     /// <summary>The notice for walker fixes the settings want that could not be installed or kept failing (2.3.0), or null.</summary>

@@ -8,7 +8,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>MeitouPathfinding</AssemblyName>
     <RootNamespace>MeitouPathfinding</RootNamespace>
-    <Version>2.3.0</Version>
+    <Version>2.4.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -29,7 +29,7 @@
   <!-- Default: the release's reference package from nuget.org (MeitouClient, Meitou.Simulation, Meitou.Core, Meitou.Data and 0Harmony, all
        Private="false" through the package's build targets). -->
   <ItemGroup Condition="'$(MeitouGameDir)' == ''">
-    <PackageReference Include="Meitou.References" Version="0.49.1" />
+    <PackageReference Include="Meitou.References" Version="0.55.0" />
   </ItemGroup>
 
   <!-- Alternative: build against an installed MeitouClient release folder, e.g. dotnet build -c Release -p:MeitouGameDir=/path/to/MeitouClient -->
@@ -41,7 +41,7 @@
     <Reference Include="0Harmony" HintPath="$(MeitouGameDir)/0Harmony.dll" Private="false" />
   </ItemGroup>
 
-  <!-- The tests build on their own (tests/MeitouPathfinding.Tests) and reach the mod's internal classes. The engine guards are a library of
+  <!-- The tests build on their own (tests/MeitouPathfinding.Tests) and reach the mod's internal classes. The Harmony patches are a library of
        their own (Engine/, shared with the scratch lab), built with the same references and copied next to the mod's DLL. -->
   <ItemGroup>
     <Compile Remove="tests/**;Engine/**" />

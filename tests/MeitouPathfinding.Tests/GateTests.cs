@@ -16,14 +16,9 @@ static class GateTests
     [
         ("gate: every behaviour-changing IL mutation of this version's targets is seen", Mutations),
         ("gate: the link check: the hooks' members are all there, a missing one is named", LinkCheck),
-        ("gate: the Guards row keeps every part within its length", Row),
         ("gate: the fingerprint is the same for one method every time, and measured once", Stable),
         ("gate: the walker fixes' look-ups are those of the checked version, and a changed one is named", WalkerCode),
     ];
-
-    /// <summary>The set with <paramref name="target"/>'s fingerprint changed (as on a version whose method differs).</summary>
-    internal static TargetSet Reprinted(TargetSet set, TargetSpec target) =>
-        set with { Prints = new Dictionary<string, string>(set.Prints) { [target.ToString()] = "0000000000000000" } };
 
     /// <summary>Whether <paramref name="notice"/> says that <paramref name="what"/> does not fit this MeitouClient: both versions named, the rest runs on, short.</summary>
     internal static bool DoesNotFit(string? notice, string what) =>
@@ -33,9 +28,8 @@ static class GateTests
 
     static void Mutations(Checks c)
     {
-        var guards = Targets.Current;
         var hazard = HazardTargets.Current;
-        var specs = guards.All.Concat(hazard.All).DistinctBy(s => s.ToString()).ToList();
+        var specs = hazard.All.DistinctBy(s => s.ToString()).ToList();
         int mutants = 0, rejected = 0, same = 0;
         foreach (var spec in specs)
         {
@@ -56,13 +50,13 @@ static class GateTests
                 c.That(unchanged, $"{spec} {kind} at {at}: let through and changes bytes");
             }
         }
-        Console.WriteLine($"  mutations ({guards.Versions}): {specs.Count} targets, {mutants} mutants, {rejected} rejected, {same} let through changing no byte");
-        c.That(mutants > 400 && rejected + same == mutants, $"{mutants} mutants of {specs.Count} targets: {rejected} rejected, {same} change no byte");
+        Console.WriteLine($"  mutations ({hazard.Versions}): {specs.Count} targets, {mutants} mutants, {rejected} rejected, {same} let through changing no byte");
+        c.That(mutants > 200 && rejected + same == mutants, $"{mutants} mutants of {specs.Count} targets: {rejected} rejected, {same} change no byte");
     }
 
     static void LinkCheck(Checks c)
     {
-        foreach (var (type, hooks) in new (Type, string[])[] { (typeof(EngineGuards), ["CorridorPrefix", "CorridorPostfix", "Hopeless"]), (typeof(HazardLayer), ["CorridorPrefix", "ScaleRelax"]),
+        foreach (var (type, hooks) in new (Type, string[])[] { (typeof(HazardLayer), ["SearchPrefix", "ScaleRelax"]),
             (typeof(Walkers), ["PlacePrefix", "BlockedPrefix", "NoPathPostfix", "SlidePrefix"]) })
         {
             foreach (string hook in hooks)
@@ -72,23 +66,13 @@ static class GateTests
         }
     }
 
-    static void Row(Checks c)
-    {
-        const string why = "one of its answers was not the game's own after a MeitouClient change";
-        var faulted = new InForceTexts();
-        Ui.EngineRows.Fill(faulted, EngineGuards.Counters with { Faults = 3, Checked = 1234 }, (GuardState.Faulted, why), (GuardState.Faulted, why));
-        c.That(faulted.Engine.Length <= 300 && faulted.Engine.EndsWith("; 3 faults; 1,234 answers checked"), "both turned off: the faults and checks too", faulted.Engine);
-        Console.WriteLine("  Guards row: " + faulted.Engine);
-    }
-
     static void Stable(Checks c)
     {
-        var spec = Targets.FindCorridor;
+        var spec = HazardTargets.Current.Search;
         var m = Targets.Check(spec).Method!;
         string a = Gate.Fingerprint(m), b = Gate.Fingerprint(m.GetMethodBody()!.GetILAsByteArray(), m);
         c.That(a == b && a.Length == 16, "the same from the cache and from the bytes", $"{a} / {b}");
         c.That(Gate.Fingerprint([0xFE], m).StartsWith("unreadable"), "cut-off IL is unreadable, never a match");
-        c.That(Gate.Readers.Count > 20 && ReferenceEquals(Gate.Readers, Gate.Readers), "the reader list is read once");
         c.That(Gate.Cost().StartsWith("start check: ") && Gate.Cost().Contains(" ms"), "the cost is reported", Gate.Cost());
         Console.WriteLine("  " + Gate.Cost());
     }

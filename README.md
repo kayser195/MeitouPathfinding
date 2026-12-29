@@ -1,6 +1,6 @@
 # MeitouPathfinding
 
-A MeitouClient code mod (0.49.1 or later, API 9) that tunes pathfinding for every race, vanilla or modded. On top of what MeitouClient
+A MeitouClient code mod (0.55.0 or later, API 9) that tunes pathfinding for every race, vanilla or modded. On top of what MeitouClient
 already fixes, it gives:
 
 - **Acceleration** (next start): every race reaches its speed sooner and stops on its spot (Balanced at least 24, Aggressive at least 30, less
@@ -14,14 +14,11 @@ already fixes, it gives:
   land race under 10 to 10, the Shek's own). Water-loving races (any negative value: crabs, fishmen, raptors, turtles, leviathans) keep theirs.
 - **Road preference** (live): every profile keeps the faction's own; a separate switch and slider set the player's.
 - Profiles (VanillaSafe, Balanced, Aggressive) with **Ctrl+Shift+N**, an "In force" view, and a warning when a data mod that sets the same race values is on.
-- **Engine guards** (1.2.0; next start, on by default, every profile; they stay on through MeitouClient updates and check their own
-  answers when the game's search changed): path searches that cannot succeed are skipped and costly searches asked
-  again unchanged are remembered. **Every answer stays exactly the game's own** (bit for bit); only the wasted work goes. See *Engine guards*.
 - **Walker fixes** (1.3.0; live, each its own switch, on in Balanced and Aggressive, off in VanillaSafe; **NPCs only, never player
   characters**): NPCs back off after repeated "no path" answers, NPCs stuck off the navmesh are put back on their path, far characters' long steps
   are tested in pieces, and the movement wall test takes walls from the walker's own floor. **These change NPC behaviour.** See *Walker fixes*.
   1.3.1: the back-off also covers repeated "Provisional" answers (a search that stopped at its limit), and Mod Settings shows the walker fixes
-  in *Engine guards and walker fixes: so far*, right under the guards' rows. 1.3.2: **followers back off too** (squad members walking behind
+  in *Walker fixes and hazards: so far*. 1.3.2: **followers back off too** (squad members walking behind
   a leader they cannot reach), and NPCs stuck just beside the navmesh are put back on it. 1.3.3: **the wall test no longer counts a seam as a
   wall** (two navmesh pieces at the same height that overlap without being joined, as in some modded buildings), under the wall floor band
   switch.
@@ -66,21 +63,20 @@ releases are CC BY-SA 4.0 as published. 2.0.0 contains none of those values.
 
 ## Requirements
 
-- Kenshi with MeitouClient 0.49.1 or later (code-mod API 9). Tested with 0.49.1, 0.50.0 and 0.52.0. The mod stays on when MeitouClient is updated
-  (2.3.0); only a feature that needs something an update removed turns off, alone and with a notice (*Engine guards > Safety*). MeitouClient
-  0.33.0 to 0.48.0: use 2.1.1.
-- To build: the .NET 11 SDK; the `Meitou.References` 0.49.1 package is restored by the build.
+- Kenshi with MeitouClient 0.55.0 or later (code-mod API 9). The mod stays on when MeitouClient is updated (2.3.0); only a feature that needs
+  something an update removed turns off, alone and with a notice. MeitouClient 0.49.1 to 0.54.0: use 2.3.0.
+- To build: the .NET 11 SDK; the `Meitou.References` 0.55.0 package is restored by the build.
 
 ## Install
 
 Copy `bin/Release/MeitouPathfinding/` (`MeitouPathfinding.dll`, `MeitouPathfinding.Engine.dll`, `meitou.json`, `MeitouPathfinding.mod`, `_MeitouPathfinding.info`,
 `_MeitouPathfinding.img`) to `<Kenshi>/mods/MeitouPathfinding/`, enable it in the launcher, and disable any data mod that sets fixed race
-footprint, acceleration or water values (the mod warns if it finds a known one). Build: `~/.dotnet/dotnet build -c Release` (Meitou.References 0.49.1).
+footprint, acceleration or water values (the mod warns if it finds a known one). Build: `~/.dotnet/dotnet build -c Release` (Meitou.References 0.55.0).
 
 The `.info`, `.img` and `.mod` are the Workshop item's own (item 3857516752; the `.mod` carries the author, the Workshop description and the
-header version, 16 since 2.3.0): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
+header version, 17 since 2.4.0): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
 if the `.info` has no Workshop id, or if any text in the `.mod` header is over 8,000 bytes: FCS cannot read a header text over 8,192 bytes and
-crashes while it opens (2.1.1's first `.mod`, with an 8,254-byte description, did). The description is 5,501 bytes.
+crashes while it opens (2.1.1's first `.mod`, with an 8,254-byte description, did). The description is 4,942 bytes.
 
 ## Multiplayer
 
@@ -88,12 +84,10 @@ crashes while it opens (2.1.1's first `.mod`, with an 8,254-byte description, di
   server refuses them: a MeitouClient server compares what each code mod's data pass changed and refuses a client whose changes differ.
 - The live settings (water avoidance, road preference) are the host's: it sends them as a networked command; a joined player's own live settings
   do not apply.
-- **Every player needs the mod** (the game checks that code mods match). The engine guards change no path answer, so the world the server
-  simulates is the same with them on or off (proven by the world hash in the lab, below); each player's own guard settings only change how much
-  work their machine does.
+- **Every player needs the mod** (the game checks that code mods match).
 - **The walker fixes change how NPCs move**, so they are the host's: the host sends its four switches as a networked command
   (`walker-tuning`, taken only from the host) and every machine that runs the world applies those; a joined player's own switches do not apply.
-  With all four off the world is exactly 1.2.2's (same world hash).
+  With all four off the game's own movement runs.
 - **Hostile towns and acid water (2.1.0) are the host's too**: the host sends its settings as a networked command (`hazard-tuning`, taken
   only from the host), they enter the world hash while the layer is on, and every machine that runs the world uses them; a joined player's own
   settings do not apply. **Everyone needs the same version** of the mod. With both off (VanillaSafe) the world is exactly 2.0.0's (same world
@@ -116,85 +110,13 @@ mod's own: the acceleration (MeitouClient reads it as it is, x 10, for starting,
 fix, shorter detours for wide races (the 4.5 retry only helps where there is no path at all), a stronger water preference, the player's road
 preference, the profiles and the live switching.
 
-The engine guards (1.2.0) are a different kind of change: they leave MeitouClient's answers exactly as they are and only remove work its search
-does for nothing. MeitouClient already remembers a goal found unreachable for 10 seconds (its "unreachable memo"); the guards add what that memo
-does not cover: the first search to such a goal, the searches its own shortcut runs again (a remembered point that snaps into another sliver
-floods again), and repeats of other costly searches.
+Up to 2.3.0 the mod also had two *engine guards* that saved work without changing an answer: hopeless searches were skipped and costly repeated
+ones remembered. MeitouClient 0.55.0 does the larger part itself: a goal out of reach used to cost two floods (the exact search and the
+nearest-point search after it) and now costs one, which is what it cost with the guards; the game also remembers a goal found unreachable. The
+guards are gone since 2.4.0.
 
 Why the footprint rule stops at 4.5: in MeitouClient an animal whose footprint is under 4.5 may enter buildings, and the human footprint decides
 how the navmesh labels walled ground (inside or outside a gate). So humans keep 4 (1.0.0 gave them 3.25 or 2.5) and no race is brought under 4.5.
-
-## Engine guards
-
-Two Harmony patches on MeitouClient's navmesh search (NavQuery's private `FindCorridor`, the one A* entry every search goes through), in their
-own library, `MeitouPathfinding.Engine.dll`, which the scratch lab (`../PathfindingLab`) runs too. Both are read once when the game starts
-(*(next start)* on the page) and are on by default in every profile.
-
-**Skip hopeless searches.** The telemetry's worst case is a walker whose goal lies in a nook or sliver narrower than its body (a goal polygon
-that joins the rest only through a portal too narrow for radius 4, or 18 for a Swamp Turtle). The search cannot know that in advance, so it
-expands every polygon it can reach, up to the 100,000 limit (90-300 ms), and finds nothing; the game then runs a nearest-point search, and
-often its unreachable memo's shortcut floods once more. The guard labels the navmesh's connected regions in the background, for radius classes
-(2, 3, 4, 4.5, 6, 8, 10, 12, 15, 18, 22, 26, 30, 36), with the search's own clearance rule and **every door open**. An exact search whose goal
-is outside the start's region at the largest class at or below the walker's radius cannot succeed under any door state, so it is answered
-"no corridor" at once, as the search would have answered after its flood. It is never skipped when:
-- the labels for this navmesh are not ready yet (the search runs as normal and the labelling is queued);
-- the walker could squeeze out of its start (MeitouClient opens a dead end of at most 32 polygons to narrow exits; the guard checks the
-  walker's own reach at its own radius and doors first);
-- the search is a nearest-point search, a client's route proposal (it has a deadline), a closed-doors agent's (the gate labelling), or starts on
-  a closed door;
-- it is one of the off-mesh start tries (see below).
-
-**Remember repeated requests.** A search that expanded 1,000 polygons or more is remembered by everything it reads: the navmesh (the
-instance: MeitouClient publishes a new one for every change), the door table and its version (raised by every door flip), the start and goal
-polygons and points bit for bit, the walker's radius, water costs and door rule, and whether a nearest point will do. The same search asked
-again gets the remembered corridor. A nearest-point search also keeps the ground it covered, which the game reads right after it. Bounded:
-512 searches and 1,000,000 key ranges of ground, least recently used out; a search on another navmesh or door version drops everything.
-
-**Why the answers are the same.** A skipped search returns what the real one would have returned (nothing). A remembered search returns what
-the real one would return, because a search reads only what its key holds. The only other thing a search leaves is the thread's scratch state,
-which the game reads in two places: the off-mesh start tries (`NextStart`, which skip the failed search's region) and the ground after a
-nearest-point search (`LastSearchReachedRanges`, as key ranges). Before the first, the skipped
-or remembered search is run for real and nothing is skipped inside; the second is answered from the remembered ground, or after running the
-search for real. The scratch also holds two flags, `Exhaustive` (the search covered everything it could reach) and `HitLimit`
-(it stopped at 100,000 polygons), which `NextStart` reads, and the road legs (`LongRoute`, `TryPartialRoadStep`, through
-`LastSearchExhaustive`) after a nearest-point search: a skipped search leaves both cleared, as the real one does, and a remembered search
-puts back the flags its real run left. A thread that has no scratch yet runs its first search for real. Proven in the lab with the shipped code (612 requests
-at the 12 telemetry hotspots, the 17.53 town for 900 ticks with the world hash every 30 ticks, 1 vs 4 path threads; every answer hashed point by
-point; see `../PathfindingLab/results/engine.txt`) and in the tests on made-up meshes.
-
-**Safety: on by default (2.3.0).** Up to 2.2.0 the guards ran only on search code that was the checked version's, to the instruction. Now a new
-MeitouClient version, or changed code in the search, turns nothing off:
-- **Found by name.** Each method is looked up by its name and by what the guards need of it. Before a patch is made, every member of the game
-  its code uses is looked up too, so something that is gone is found at start and not inside a search.
-- **Only what is broken turns off, alone.** Both guards need the search's entry (`NavQuery.FindCorridor`, with the parameters it has) and the
-  search's scratch. *Skip hopeless searches* also needs the clearance and door rules; *remember repeated requests* the search's iteration
-  count. When one is gone or no longer fits, that guard stays off and a notice says so; the other guard and the rest of the mod run on. The
-  *Guards* row reads *"off: does not fit this MeitouClient (see the log)"* and the log names what is missing.
-- **Results are checked, not code.** The mod still knows a hash of each method the proof reads (`Engine/KnownPrints.cs`, read on 0.52.0, the same on
-  0.49.1 and 0.50.0). When one differs, the log names it and the guards check themselves: the first 32 answers each guard gives, then one in
-  16, are searched for real and compared bit for bit, and the game gets its own answer. One wrong answer turns that guard off for the session,
-  with a notice. On known code nothing is checked and it costs nothing. The *Guards* row counts the checked answers.
-- **New readers of the scratch.** At start the mod lists the game's methods that read what a search leaves behind. One it does not know, or
-  whose code changed, gets the real thing: the skipped search is run first and nothing is skipped inside it.
-- **Cost.** About 150 ms once per start, before the first world; the log has the line `start check: ...`.
-
-**The honest limit.** After a change to the search, a wrong answer can be used before the check meets one: only the first 32 and then one in 16
-are checked. The path would be one the search gave before the change, or "no way" where there now is one.
-
-The guards' code never throws into the game: a fault is counted, and after 3 both turn off for the session (with a notice). They work beside
-MeitouPathTelemetry's probes (tested together).
-
-**What they do not do.** They change no path, no answer, no setting and no preset: a walker sent to a nook it cannot enter still gets the same
-answer (and still gives up, as before). Fixing that is a behaviour change, left to a later milestone. Inside the off-mesh start tries nothing
-is skipped, so a flood there (the Swamp Raptor at 48.35) costs what it did.
-
-**The counters** (*Engine guards and walker fixes: so far*, read-only): searches skipped, the polygons they would have expanded (an estimate: the start's region,
-at most the limit) and how many would have hit the limit; searches answered from the memo and their polygons; zone meshes labelled and the
-time; whether each guard is active, and faults.
-
-**Cost.** Labelling takes about 0.3 ms a zone mesh and radius class on a background thread (49 zones: about 15 ms a class), only for zones
-new to a navmesh; the labels are 4 bytes a polygon and class (25 zones, classes 4 and 4.5: 0.8 MB) and go with their navmesh. A search the
-guards change nothing in pays a table lookup: no measurable cost (300 reachable trips: 97.5 ms off, 97.3 ms on).
 
 ## Walker fixes
 
@@ -263,8 +185,7 @@ where a path is renewed on its far part; the 15 methods the fixes look up are th
   floor jumps (more than 4 in height in one sample) at 42.22 rose by 6-7, from walkers that now cross such a seam onto the stair below (a drop of
   about 9 from the landing polygon's corner height) or take another stair. See `../PathfindingLab/results/stage3-133-report.md`.
 
-**Is it on?** *Mod Settings > MeitouPathfinding > Engine guards and walker fixes: so far* (1.3.1; the group under the guards' rows, not folded
-under a switch). *Walker fixes so far*: `system running (tick N); world uses 4 of 4 fixes` when the world has them (`waiting for the host's
+**Is it on?** *Mod Settings > MeitouPathfinding > Walker fixes and hazards: so far* (1.3.1; not folded under a switch). *Walker fixes so far*: `system running (tick N); world uses 4 of 4 fixes` when the world has them (`waiting for the host's
 switches` or `system not running yet` say why not). Then one row per fix: `on`, `off`, `on (not in world yet)`, `on (host: off)` (a joined
 player whose host switched it off) or `not on this game version`, then how often it acted and its faults: *Back-off so far* (waits, walk asks
 held, how many waits came from Provisional answers), *Back-off for followers so far* (1.3.2: waits, follow asks held, runs ended),
@@ -309,17 +230,18 @@ less, and goes through when it does not (the only bridge, the only pass).
   to its goal; other walks cost nothing extra to search.
 - **Who.** NPCs only. Player characters, anyone in a player's squad or a player faction, and animals are never touched. Player towns
   (placed and built) do not count unless *Player towns count as hostile towns* is on (off by default, every profile).
-- **What it leaves alone:** long road trips (MeitouClient's long routes and road walks), the nearest-point search after a failed path, the
+- **What it leaves alone:** long road trips (MeitouClient's long routes and road walks), a client's route proposals, the
   gate pass and combat steering. It does not see spawned camps or nests (Dust Bandit camps are not placed sites), acid ground or acid rain.
-- **Never a false "no path".** When the layer touched a search that the game's 100,000-polygon limit cut short and no path was found, the
-  search runs again at the game's own costs, so the layer never decides whether a goal is reachable, nor what the game's unreachable memory
-  keeps (that memory is shared by every walker; without this a slow costed search turned a reachable goal Unreachable for everyone, measured
-  at Stobe's Gamble in the lab).
-- **Safety.** Harmony patches on MeitouClient's search (`NavQuery.Expand`, `Relax`, `TryCross`, `FindCorridor`, `Search`;
-  `PathService.Answer`; `NavmeshWalkability.LongRoute`, the road walks and the searching `Exact`), found by name and by what the layer needs of them (2.3.0).
-  It stays on through MeitouClient updates; when something it cannot do without is gone, the layer alone is off, NPC paths are the game's own,
-  and a notice says so. Three
-  faults in its code turn it off for the session. The engine guards' memo keeps searches under different hazard states apart.
+- **Never a false "no path".** A search the layer touched that stops at the game's 100,000-polygon limit is run again at once at the game's own
+  costs, and that is the answer, so the layer never decides whether a goal is reachable, nor what the game's unreachable memory keeps (that
+  memory is shared by every walker; without this a slow costed search turned a reachable goal Unreachable for everyone, measured at Stobe's
+  Gamble in the lab). A touched search that explored everything it could reach needs no rerun: at the game's costs it covers the same ground.
+- **The nearest point.** When no path exists, MeitouClient 0.55.0 and later walk to the nearest point the failed search reached, read from that
+  search's own tree. The layer leaves that point as it is; the way to it goes round the hazards too (2.4.0; before, that way was the game's own).
+- **Safety.** Harmony patches on MeitouClient's search (`NavQuery.RunSearch`, `Expand`, `RelaxPortal`, `TryCross`; `PathService.Answer`;
+  `NavmeshWalkability.LongRoute` and the road walks), found by name and by what the layer needs of them; the search's own three steps are found
+  under another name too (2.4.0). It stays on through MeitouClient updates; when something it cannot do without is gone, the layer alone is
+  off, NPC paths are the game's own, and a notice says so. Three faults in its code turn it off for the session.
 - **Cost.** A snapshot of who is hostile to which site, made in the world's serial phase when relations, owners or characters change and every
   10 seconds (about 0.3 ms); per-zone polygon tables on demand (about 0.02 ms per 1,000 polygons, 6 bytes a polygon).
 
@@ -404,10 +326,8 @@ lowered.
 
 ## The settings page
 
-Groups *Bodies (next start)*, *Routes (live)*, *Engine guards* (*Skip hopeless searches (next start)*, *Remember repeated requests (next
-start)*), *Walker fixes (live, NPCs only)* (the four switches), *Hostile towns and acid water (live, NPCs only)* (its seven settings and its "so far" row),
-*Engine guards and walker fixes: so far* (read-only counters: the
-guards', see *Engine guards*, then the walker fixes' five rows, see *Walker fixes*) and *In force*. *In force* has two read-only rows:
+Groups *Bodies (next start)*, *Routes (live)*, *Walker fixes (live, NPCs only)* (the four switches), *Hostile towns and acid water (live, NPCs only)* (its seven settings and its "so far" row),
+*Walker fixes and hazards: so far* (read-only counters, see *Walker fixes*) and *In force*. *In force* has two read-only rows:
 - *Races now*: what this start's data pass applied, how many footprints, accelerations and placeholder races changed, and the next start's
   tuning when the settings now differ.
 - *Routes now*: what the running world uses.
@@ -445,7 +365,7 @@ from, and the races are tuned twice.
 
 `~/.dotnet/dotnet build tests/MeitouPathfinding.Tests -c Debug` then run `tests/MeitouPathfinding.Tests/bin/Debug/net11.0/MeitouPathfinding.Tests`
 (a console runner; exit code = failed checks; Debug, so the mod's Release folder is not rebuilt against the game's own assemblies). It builds
-against an installed MeitouClient (`-p:MeitouGameDir=<release folder>`, default `~/.local/share/Meitou/versions/0.49.1`) and checks: the 4.5
+against an installed MeitouClient (`-p:MeitouGameDir=<release folder>`, default `~/.local/share/Meitou/versions/0.56.0`) and checks: the 4.5
 floor (every footprint over 4.5 at every scale and hull, sized and flat), races at exactly 4.5, the body footprint (half hull) with base-game
 values, water-loving races, flat mode, acceleration, the placeholder fix (pattern, base-game races excluded, VanillaSafe, the setting off), the
 water threshold, the route command, the data pass on made-up game data through the game's own loader and data context, the 2.0.0 presets, the
@@ -454,14 +374,9 @@ settings group, saved and read back), Custom and hand-edited files kept, the one
 and the Workshop files, licence and versions. The hazard layer (`HazardTests`, 2.1.0): its install, with
 every target's code changed too, and the notice when a target is gone; the lab's synthetic checks (detour round a hostile town, the only way through, exempt start and
 goal, acid water for immune and non-immune walkers, fishmen, the cap, the pre-test); the hostile rule; player characters, followers, a player
-faction and animals left alone through PathService's own answer; the memo key with two factions; the limit-cut detection against the game's
+faction and animals left alone through PathService's own answer; the nearest point after a failed search; gate and proposal searches left alone; the search's steps renamed; the limit-cut detection against the game's
 own count (and the HitLimit flag); the fallback against a made-up false Unreachable; faults; the command; the layout 5 migration;
-and a check that every installed patch of the layer runs. The engine guards (`EngineTests`): region labels on made-up
-meshes (rooms, narrow necks, a door, a zone border), the radius ladder, doors, a new navmesh getting new labels, the memo (hit, miss, door
-version, new navmesh, bound), the fall-through while labels are not ready, the scratch the game reads after a skipped or remembered search
-(its `Exhaustive` and `HitLimit` flags and its key ranges, against the game's own), what turns off when a target is gone (only the guard that needs it),
-every target's fingerprint changed in turn (both guards stay on and check their answers), a wrong answer found by the check, faults, the settings keys, 3,000 requests on 8 threads, and MeitouPathTelemetry's probes installed alongside
-(when its build is found next to this project); every guarded answer compared with the game's own. The walker fixes (`WalkerTests`): all four
+and a check that every installed patch of the layer runs. The walker fixes (`WalkerTests`): all four
 install on the version under test (signatures, inline size, the wall test's single `|dy| > 16` site), and off they leave the game's values;
 the settings tests cover their keys, presets, the layout 2 carry-over and the command's codec. The chain (`ChainTests`, 1.3.1): settings
 files of every start (1.2.2 files of each profile, a fresh install, 1.3.0 files) loaded into the game's own settings group, the upgrade, the
@@ -475,20 +390,22 @@ with the band off, for a player and outside a move; 3 apart they hold it; the cu
 game end to end: `../PathfindingLab/e2e/` (MeitouClient headless in a sandbox; `starts.sh`). Their behaviour is proven in the lab
 (`Lab.dll walkers spots|sweep|compare|spider`, see `../PathfindingLab/results/stage3-130-report.md`; 1.3.2's follower and beside cases: `../PathfindingLab/Lab132`, `Lab.dll walkers132 follow|formation|compare|beside`, `stage3-132-report.md`; 1.3.3's seam rule: `../PathfindingLab/LabSeam`, `stage3-133-report.md`).
 
-The start check (`GateTests`): 832 deliberate changes of the targets, every one that changes a byte seen; every game member the hooks use is there;
-the *Guards* row keeps both guards, the faults and the checks within its 300 characters; the walker fixes' look-ups recognised. Both mods run
+The start check (`GateTests`): hundreds of deliberate changes of the targets, every one that changes a byte seen; every game member the hooks use
+is there; the walker fixes' look-ups recognised. After testing on a new MeitouClient, `MEITOU_PRINTS=1` makes the runner write its code's
+fingerprints into `Engine/KnownPrints.cs`. Both mods run
 against deliberately changed game code (a method renamed, a rule changed, answers that drift) with `../PathfindingLab/AlterCheck/altered.sh`.
 
-The identity proof on real navmesh is the lab's: `dotnet ../PathfindingLab/Lab/bin/Release/net11.0/Lab.dll engine --save <a copy of a save>
---out <folder>` (see `../PathfindingLab/README.md`), and `Lab.dll identity134` (`../PathfindingLab/Lab134`: answers, every
-scratch read and the unreachable memory, guards on against off; `stage3-134-report.md`).
-
 Not tested (needs a live world): how much the walker fixes help in a played session (watch MeitouPathTelemetry's give-ups, no-paths and stuck
-walkers, and the rows), the guards' savings in a real session (compare MeitouPathTelemetry's limit hits), how characters actually walk, the networked command over a real `--server --listen` session, the notices on
+walkers, and the rows), how characters actually walk, the networked command over a real `--server --listen` session, the notices on
 screen, and the navmesh cache rebuild time.
 
 ## Changes
 
+- **2.4.0:** hostile towns and acid water work again on MeitouClient 0.55.0 and later, whose reworked path search had switched them off in 2.3.0;
+  the layer now hooks fewer and larger steps of the search and finds them under other names too. A search cut at the limit is run again at once,
+  and the way to the nearest point of an unreachable goal avoids hazards too. The engine guards (*Skip hopeless searches*, *Remember repeated
+  requests*) are gone with their settings and rows: the game does that work itself since 0.55.0. Needs MeitouClient 0.55.0 or later. Known code:
+  0.56.0. `.mod` header version 17. No other setting key or default changed.
 - **2.3.0:** MeitouClient updates no longer turn anything off by themselves. The methods are found by name; a feature turns off, alone and with
   a notice, only when something it needs is gone, its code keeps failing, or (the engine guards) one of its answers is not the game's own. When the
   search's code changed, the guards check some of their answers against the real search. Known code: 0.52.0 (the same in 0.49.1 and 0.50.0). The Steam

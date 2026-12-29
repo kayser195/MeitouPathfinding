@@ -41,12 +41,7 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     /// <summary>
     /// Frames since the engine rows were last refreshed.
     /// </summary>
-    int _engineFrames;
-
-    /// <summary>
-    /// The engine guards' notice already shown (once a session, in a world).
-    /// </summary>
-    string? _engineNotice;
+    int _counterFrames;
 
     /// <summary>
     /// The hazard layer's notice already shown (once a session, in a world).
@@ -68,13 +63,6 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
         {
             _updatedNotice = null;
             frame.Notify(updated);
-        }
-
-        if (!frame.TitleOpen && EngineRows.Notice(EngineGuards.Guard, EngineGuards.Remember) is { } notice && notice != _engineNotice)
-        {
-            _engineNotice = notice;
-            log(notice);
-            frame.Notify(notice);
         }
 
         if (!frame.TitleOpen && InForce.HazardNotice(HazardTuning.From(settings), HazardLayer.State) is { } hazard && hazard != _hazardNotice)
@@ -116,7 +104,7 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
         sent |= walkers.Frame(titleOpen);
         sent |= hazards.Frame(titleOpen);
         if (sent || titleOpen) Refresh();
-        else if (++_engineFrames >= 60) RefreshEngine();
+        else if (++_counterFrames >= 60) RefreshCounters();
     }
 
     /// <summary>
@@ -136,8 +124,7 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     public void Show()
     {
         Refresh();
-        string text = "Races: " + settings.Shown.Races + " | Routes: " + settings.Shown.Routes + " | Engine guards: " + settings.Shown.Engine
-            + "; skipped " + settings.Shown.Skipped + "; remembered " + settings.Shown.Remembered + " | Walker fixes: " + settings.Shown.Walkers + "; back-off " + settings.Shown.BackOff + "; followers " + settings.Shown.Followers + "; recovery " + settings.Shown.Recover
+        string text = "Races: " + settings.Shown.Races + " | Routes: " + settings.Shown.Routes + " | Walker fixes: " + settings.Shown.Walkers + "; back-off " + settings.Shown.BackOff + "; followers " + settings.Shown.Followers + "; recovery " + settings.Shown.Recover
             + "; long steps " + settings.Shown.LongSteps + "; floor band " + settings.Shown.FloorBand
             + " | Hostile towns and acid water: " + settings.Shown.Hazards;
         log(text);
@@ -151,16 +138,15 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     {
         settings.Shown.Races = InForce.Races(bodies, BodyTuning.From(settings));
         settings.Shown.Routes = InForce.Routes(routes.Sent);
-        RefreshEngine();
+        RefreshCounters();
     }
 
     /// <summary>
-    /// Sets the engine guards' rows from their counters.
+    /// Sets the walker fixes' and the hazard layer's rows from their counters.
     /// </summary>
-    void RefreshEngine()
+    void RefreshCounters()
     {
-        _engineFrames = 0;
-        EngineRows.Fill(settings.Shown, EngineGuards.Counters, EngineGuards.Guard, EngineGuards.Remember);
+        _counterFrames = 0;
         var status = Walkers.Status;
         InForce.Walkers(settings.Shown, WalkerLink.From(settings), walkers.Sent, Walkers.Available, status, Walkers.Counters);
         settings.Shown.Hazards = InForce.Hazards(hazards.Sent, HazardLayer.State, HazardLayer.Counters);

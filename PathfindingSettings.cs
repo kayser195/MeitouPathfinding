@@ -25,14 +25,9 @@ public sealed class PathfindingSettings
     const string InForce = "In force";
 
     /// <summary>
-    /// The sub-group of the engine guards (1.2.0), read when the game starts.
+    /// The sub-group of the walker fixes' and the hazard layer's read-only counters.
     /// </summary>
-    const string Engine = "Engine guards";
-
-    /// <summary>
-    /// The sub-group of the engine guards' read-only counters.
-    /// </summary>
-    const string SoFar = "Engine guards and walker fixes: so far";
+    const string SoFar = "Walker fixes and hazards: so far";
 
     /// <summary>
     /// The sub-group of the walker fixes (1.3.0), which act at once.
@@ -50,7 +45,6 @@ public sealed class PathfindingSettings
     public static readonly IReadOnlySet<string> RestartOnly = new HashSet<string>(StringComparer.Ordinal)
     {
         nameof(TuneBodies), nameof(HullFootprintScale), nameof(ScaleBySize), nameof(Acceleration), nameof(FixPlaceholderRaces),
-        nameof(SkipHopelessSearches), nameof(RememberRepeatedRequests),
     };
 
     /// <summary>
@@ -199,27 +193,6 @@ public sealed class PathfindingSettings
     public float RoadPreference { get; set; } = 0.3f;
 
     /// <summary>
-    /// Whether the region guard is installed at the game's start (<see cref="MeitouPathfinding.Engine.EngineGuards"/>): an exact path search whose
-    /// goal is proven out of the walker's reach is skipped. No profile governs it; it changes no answer.
-    /// </summary>
-    [Setting("Skip hopeless searches (next start)", Hint = "Skips a path search that cannot succeed: the goal lies outside the area the walker "
-        + "can reach at its size (a nook or sliver narrower than its body), proven from region labels made in the background. The game would "
-        + "search every polygon it can reach (up to 100,000, a tenth of a second each) and find nothing; the answer is the same, only sooner. "
-        + "Every player in multiplayer needs the mod (the game checks that mods match). Takes effect after a restart.", SubGroup = Engine,
-        Header = true)]
-    public bool SkipHopelessSearches { get; set; } = true;
-
-    /// <summary>
-    /// Whether the search memo is installed at the game's start: a costly search asked again with exactly the same inputs on the same navmesh and
-    /// door state gets the remembered outcome. No profile governs it; it changes no answer.
-    /// </summary>
-    [Setting("Remember repeated requests (next start)", Hint = "Remembers costly path searches (1,000 polygons and more) by everything they "
-        + "read: the same walker size and costs, the same start and goal points, the same navmesh and door state. Asked again, the remembered "
-        + "result is given instead of searching again; any navmesh change or door opened or closed forgets them all. Bounded memory (512 "
-        + "searches). The answer is the same, only sooner. Takes effect after a restart.", SubGroup = Engine)]
-    public bool RememberRepeatedRequests { get; set; } = true;
-
-    /// <summary>
     /// Whether an NPC that got no path waits longer before its next walk (1.3.0; <see cref="Engine.Walkers"/>).
     /// </summary>
     [Setting("Back off after unreachable answers", Hint = "An NPC whose walk found no path (a goal behind a shut gate, an island) waits "
@@ -325,51 +298,7 @@ public sealed class PathfindingSettings
     }
 
     /// <summary>
-    /// The region guard's counters; read-only.
-    /// </summary>
-    [Setting("Searches skipped", Hint = "Hopeless searches skipped this session, the polygons they would have expanded (an estimate: the "
-        + "walker's region, at most the limit), and how many would have run to the 100,000 limit (read-only).", SubGroup = SoFar, MaxLength = 300)]
-    public string EngineSkipped
-    {
-        get => Shown.Skipped;
-        set { }
-    }
-
-    /// <summary>
-    /// The memo's counters; read-only.
-    /// </summary>
-    [Setting("Repeated searches remembered", Hint = "Searches answered from the memo this session and the polygons they would have expanded "
-        + "(read-only).", SubGroup = SoFar, MaxLength = 300)]
-    public string EngineRemembered
-    {
-        get => Shown.Remembered;
-        set { }
-    }
-
-    /// <summary>
-    /// The labelling's counters; read-only.
-    /// </summary>
-    [Setting("Region labels", Hint = "Zone meshes labelled in the background and the time it took (read-only).", SubGroup = SoFar, MaxLength = 300)]
-    public string EngineLabels
-    {
-        get => Shown.Labels;
-        set { }
-    }
-
-    /// <summary>
-    /// Whether each guard runs, and its faults; read-only.
-    /// </summary>
-    [Setting("Guards", Hint = "Whether each guard is active, and faults caught in their code (3 turn them off for the session). After a MeitouClient "
-        + "update that changes the path search the guards stay on and check some of their answers against the game's own; one is off only when "
-        + "something it needs is gone or an answer was wrong (read-only).", SubGroup = SoFar, MaxLength = 300)]
-    public string EngineState
-    {
-        get => Shown.Engine;
-        set { }
-    }
-
-    /// <summary>
-    /// Whether the walker fixes' world side runs (1.3.1: beside the guards' rows, so it shows whenever they do); read-only.
+    /// Whether the walker fixes' world side runs (1.3.1); read-only.
     /// </summary>
     [Setting("Walker fixes so far", Hint = "Whether the walker fixes' system runs in the world, and how many of the four fixes the world uses (the "
         + "host's switches, sent to the world; read-only). The four rows below: each fix's switch, how often it acted since the game started and "
@@ -487,26 +416,6 @@ sealed class InForceTexts
     /// The button's action.
     /// </summary>
     public Action? Show { get; set; }
-
-    /// <summary>
-    /// The "Searches skipped" text.
-    /// </summary>
-    public string Skipped { get; set; } = "none yet";
-
-    /// <summary>
-    /// The "Repeated searches remembered" text.
-    /// </summary>
-    public string Remembered { get; set; } = "none yet";
-
-    /// <summary>
-    /// The "Region labels" text.
-    /// </summary>
-    public string Labels { get; set; } = "none yet";
-
-    /// <summary>
-    /// The "Guards" text.
-    /// </summary>
-    public string Engine { get; set; } = "not installed";
 
     /// <summary>
     /// The "Walker fixes so far" text: whether the walkers system runs.

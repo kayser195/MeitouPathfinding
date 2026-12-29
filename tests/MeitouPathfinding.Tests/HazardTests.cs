@@ -32,7 +32,7 @@ sealed class HzGrid(float cell = 50)
 /// <summary>
 /// The hazard layer (2.1.0): its install and refusal per version, the lab's synthetic checks (detour round a hostile town, only way through, exempt
 /// start and goal sites, acid water for immune and non-immune walkers, the cap), who is left alone (player characters, their squads and faction,
-/// animals) through PathService's own answer, the hostile rule, the memo key with two factions, the limit-cut detection against the game's own
+/// animals) through PathService's own answer, the hostile rule, the nearest point the game reads from a failed search, the limit-cut detection against the game's own
 /// count (and the HitLimit flag), the fallback against the false Unreachable the game's memory would keep, faults, the command,
 /// the settings layout 5 migration, and that every installed patch runs.
 /// </summary>
@@ -45,7 +45,9 @@ static class HazardTests
         ("hazard: the lab's synthetic checks (towns, exemptions, only way through, acid, immune walkers, the cap)", Synthetic),
         ("hazard: the hostile rule (either side at or below -30) and player towns", HostileRule),
         ("hazard: player characters, their squads and faction, and animals are left alone (through PathService.Answer)", Classes),
-        ("hazard: the memo key keeps two factions' searches apart", MemoKey),
+        ("hazard: equal hazard states compare equal", Keys),
+        ("hazard: the nearest point after a failed search (the game answers it from that search's tree)", Nearest),
+        ("hazard: a client's proposal, the gate pass and closed doors are left alone", LeftAlone),
         ("hazard: the limit-cut detection matches the game's own count (and HitLimit)", LimitCut),
         ("hazard: the fallback: a costed search the limit cuts short never becomes a false Unreachable", Fallback),
         ("hazard: faults turn the layer off for the session", Faults),
@@ -71,16 +73,6 @@ static class HazardTests
         HazardLayer.ResetForTests();
     }
 
-    static void GuardsOff()
-    {
-        if (EngineGuards.Guard.State != GuardState.Active || EngineGuards.Remember.State != GuardState.Active)
-        {
-            EngineGuards.ResetForTests();
-            EngineGuards.Install(new Harmony("tests.engine"), new EngineOptions(), _ => { });
-        }
-        EngineGuards.Switch(false, false);
-    }
-
     static void Refused(Checks c)
     {
         if (HazardLayer.Set is not null)
@@ -91,14 +83,13 @@ static class HazardTests
         var current = HazardTargets.Current;
         foreach (var (what, set, why) in new[]
         {
-            ("Relax gone", current with { Relax = current.Relax with { Name = "RelaxRenamed" } }, "NavQuery.RelaxRenamed is gone"),
             ("Answer gone", current with { Answer = current.Answer with { Name = "AnswerRenamed" } }, "PathService.AnswerRenamed is gone"),
-            ("no cost asked for in Relax", current with { Relax = current.FindCorridor with { Name = "Clears" } }, "NavQuery.Clears"),
+            ("a search the hook might not run in", current with { Search = current.Search with { Name = "FindCorridor", Type = "Meitou.Simulation.Navigation.Gone" } }, "Gone.FindCorridor is gone"),
         })
         {
             var log = new List<string>();
             HazardLayer.Install(new Harmony("tests.hazard.refused"), log.Add, set);
-            c.That(HazardLayer.State.State == GuardState.Refused && !HazardLayer.Running && HazardLayer.Set is null, $"{what}: off", HazardLayer.State.ToString());
+            c.That(HazardLayer.State.State == LayerState.Refused && !HazardLayer.Running && HazardLayer.Set is null, $"{what}: off", HazardLayer.State.ToString());
             c.That(log.Count == 1 && log[0].Contains("hazard layer left out") && log[0].Contains(why), $"{what}: logged once, by name", string.Join(" / ", log));
             string? notice = InForce.HazardNotice(new HazardTuning(true, 3, true, 3, 25, 1000, false), HazardLayer.State);
             c.That(GateTests.DoesNotFit(notice, "hostile towns and acid water"), $"{what}: the notice", notice);
@@ -108,6 +99,19 @@ static class HazardTests
             HazardLayer.ResetInstallForTests();
         }
         c.That(Harmony.GetPatchInfo(Targets.Check(current.Expand).Method!)?.Transpilers.Any(p => p.owner == "tests.hazard.refused") != true, "nothing patched");
+
+        // The search's own steps under other names (0.55.0 renamed and split them): found by what they do.
+        foreach (var (name, spec, fits) in new[]
+        {
+            ("search", current.Search, "RunSearch"), ("step", current.Relax, "RelaxPortal"), ("expansion", current.Expand, "Expand"),
+        })
+        {
+            var renamed = new List<string>();
+            var other = spec with { Name = spec.Name + "Renamed" };
+            HazardLayer.Install(s_harmony, renamed.Add, name switch { "search" => current with { Search = other }, "step" => current with { Relax = other }, _ => current with { Expand = other } });
+            c.That(HazardLayer.Running && Harmony.GetPatchInfo(Targets.Check(spec).Method!)?.Owners.Contains(s_harmony.Id) == true, $"the {name} renamed: {fits} found, the layer runs", string.Join(" / ", renamed));
+            HazardLayer.UninstallForTests(s_harmony);
+        }
 
         // Every target's code changed: the layer installs and runs, no notice (and stays installed for the tests after this one).
         var said = new List<string>();
@@ -120,15 +124,9 @@ static class HazardTests
     static void Installs(Checks c)
     {
         Ensure();
-        c.That(HazardLayer.State.State == GuardState.Active && HazardLayer.Running, "active", HazardLayer.State.ToString());
+        c.That(HazardLayer.State.State == LayerState.Active && HazardLayer.Running, "active", HazardLayer.State.ToString());
         c.That(Targets.Changed(HazardTargets.Current.All, HazardTargets.Current.Prints).Count == 0, "the layer's targets are the known code",
             string.Join(", ", Targets.Changed(HazardTargets.Current.All, HazardTargets.Current.Prints)));
-        // The searching Exact is the larger overload (the 24-byte wrapper is inlined, never patched).
-        var exacts = typeof(NavmeshWalkability).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(m => m.Name == "Exact").ToList();
-        var largest = exacts.MaxBy(m => m.GetMethodBody()!.GetILAsByteArray()!.Length)!;
-        c.That(HazardLayer.Set?.Exact.IlSize == largest.GetMethodBody()!.GetILAsByteArray()!.Length && HazardLayer.Set.Exact.IlSize > Targets.MaxInlineIl,
-            $"Exact: the searching overload ({exacts.Count} overloads)", HazardLayer.Set?.Exact.ToString());
     }
 
     /// <summary>
@@ -171,7 +169,6 @@ static class HazardTests
     static void Synthetic(Checks c)
     {
         Ensure();
-        GuardsOff();
         var (w, g) = World(detour: true);
         var (through, _) = World(detour: false);
         var centre = g.At(600, 300);
@@ -261,7 +258,6 @@ static class HazardTests
     static void Classes(Checks c)
     {
         Ensure();
-        GuardsOff();
         var (navWorld, g) = World(detour: true);
         var nav = new NavmeshWalkability((_, _) => 0f);
         typeof(NavmeshWalkability).GetMethod("SetWorld", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(nav, [navWorld]);
@@ -308,42 +304,97 @@ static class HazardTests
         c.That(Key(Answer(npc)) == plain, "no snapshot published (layer off): the NPC's answer is the game's own");
     }
 
-    static void MemoKey(Checks c)
+    static void Keys(Checks c)
     {
         Ensure();
-        GuardsOff();
-        var (w, g) = World(detour: true);
+        var (_, g) = World(detour: true);
         var centre = g.At(600, 300);
-        var geo = HazardGeometry.Synthetic([new HazardSite(0, centre.X, centre.Z, 150, TownType.Town)], NoAcid);
-        var snap = new HazardSnapshot(geo, Settings, [[0], []], []);
+        var snap = new HazardSnapshot(HazardGeometry.Synthetic([new HazardSite(0, centre.X, centre.Z, 150, TownType.Town)], NoAcid), Settings, [[0], []], []);
         var from = g.At(50, 300);
         var to = g.At(1150, 300);
-        var fresh = new[] { Key(Ask(w, HazardContext.For(snap, 0, false, from, to), from, to)), Key(Ask(w, HazardContext.For(snap, 1, false, from, to), from, to)) };
-        c.That(fresh[0] != fresh[1], "the two factions' fresh answers differ (one goes round)");
-        int min = SearchMemo.MinIterations;
-        SearchMemo.MinIterations = 1;
-        foreach (bool disabled in new[] { false, true })
-        {
-            HazardLayer.KeyDisabled = disabled;
-            EngineGuards.Memo!.Clear();
-            EngineGuards.Switch(false, true);
-            long hits = EngineGuards.Counters.MemoHits;
-            int wrong = 0;
-            for (int round = 0; round < 6; round++)
-                for (int f = 0; f < 2; f++)
-                    if (Key(Ask(w, HazardContext.For(snap, f, false, from, to), from, to)) != fresh[f]) wrong++;
-            hits = EngineGuards.Counters.MemoHits - hits;
-            EngineGuards.Switch(false, false);
-            if (!disabled) c.That(wrong == 0 && hits >= 10, "with the hazard state in the key: every remembered answer is the faction's own", $"{hits} hits, {wrong} wrong");
-            else c.That(wrong > 0, "without it (tests' switch): the memo hands one faction's corridor to the other, what the key prevents", $"{hits} hits, {wrong} wrong");
-        }
-        HazardLayer.KeyDisabled = false;
-        SearchMemo.MinIterations = min;
-        // Equal states give equal keys: the same sites and acid compare equal whoever asks; the layer off leaves the key 2.0.0's (null).
         var k1 = HazardLayer.Decide(HazardContext.For(snap, 0, false, from, to), from, to);
         var k2 = HazardLayer.Decide(HazardContext.For(snap, 0, false, from, to), from, to);
-        c.That(k1 is not null && k1.Equals(k2) && k1.GetHashCode() == k2!.GetHashCode(), "equal hazard states: equal keys");
-        c.That(HazardLayer.With(null, () => HazardLayer.KeyNow) is null, "no context: no hazard part");
+        c.That(k1 is not null && k1.Equals(k2) && k1.GetHashCode() == k2!.GetHashCode(), "the same sites and acid: equal, whoever asks");
+        c.That(HazardLayer.Decide(HazardContext.For(snap, 1, false, from, to), from, to) is null, "a faction not hostile to the site: no state");
+    }
+
+    /// <summary>
+    /// The nearest point after a failed exact search, asked as the game asks it (the same query and walker): a costed search that explored all it
+    /// could reach gives the game's own point from its tree, without a second search and by the way round; one the limit cut short was run
+    /// again at the game's own costs, so the nearest point is read from the game's own tree.
+    /// </summary>
+    static void Nearest(Checks c)
+    {
+        Ensure();
+        (PathResult Near, long Searches) Toward(NavWorld w, HazardContext? ctx, Vector3 a, Vector3 b, NavAgent agent) => HazardLayer.With(ctx, () =>
+        {
+            var query = new NavQuery(w);
+            c.That(!query.FindPath(a, b, agent).Found, "the exact search finds nothing");
+            long s0 = NavQuery.Stats.Searches;
+            var near = query.FindPathToward(a, b, agent);
+            return (near, NavQuery.Stats.Searches - s0);
+        });
+
+        // The detour mesh with an island east of it: the nearest point is at the corridor's east end, the hostile disc on the straight way.
+        var g = new HzGrid();
+        for (int i = 0; i < 24; i++)
+            for (int j = 5; j <= 6; j++) g.Add(i, j);
+        for (int j = 7; j <= 11; j++)
+            foreach (int i in new[] { 0, 1, 22, 23 }) g.Add(i, j);
+        for (int i = 2; i < 22; i++)
+            for (int j = 10; j <= 11; j++) g.Add(i, j);
+        for (int i = 30; i < 32; i++)
+            for (int j = 5; j <= 6; j++) g.Add(i, j);
+        var small = g.Build();
+        var from = g.At(50, 300);
+        var island = g.At(1550, 300);
+        var centre = g.At(600, 300);
+        var snap = new HazardSnapshot(HazardGeometry.Synthetic([new HazardSite(0, centre.X, centre.Z, 150, TownType.Town)], NoAcid), Settings, [[0]], []);
+        var (plain, _) = Toward(small, null, from, island, Greenlander);
+        var (round, more) = Toward(small, HazardContext.For(snap, 0, false, from, island), from, island, Greenlander);
+        c.That(plain.Found && round.Found && Vector3.Distance(plain.Points[^1], round.Points[^1]) < 0.01f, "explored to the end: the game's own nearest point",
+            $"{plain.Points[^1]} {round.Points[^1]}");
+        c.That(more == 0 && Enters(plain, centre, 150) && !Enters(round, centre, 150), "from the costed tree: no second search, and the way goes round the town", more.ToString());
+
+        // An island past the large mesh: both searches stop at the limit, the costed one on other ground; the game reads its own.
+        var (large, a, _, far) = Large();
+        var (own, _) = Toward(large, null, a, far, Plain);
+        var (cut, again) = Toward(large, HazardContext.For(AcidEverywhere(25), 0, false, a, far), a, far, Plain);
+        c.That(again == 0 && Key(cut) == Key(own), "cut at the limit: the game's own search ran in its place, its nearest point bit for bit", $"{again} searches, {Short(cut)}");
+    }
+
+    static void LeftAlone(Checks c)
+    {
+        Ensure();
+        var (w, g) = World(detour: true);
+        var centre = g.At(600, 300);
+        var from = g.At(50, 300);
+        var to = g.At(1150, 300);
+        var snap = new HazardSnapshot(HazardGeometry.Synthetic([new HazardSite(0, centre.X, centre.Z, 150, TownType.Town)], NoAcid), Settings, [[0]], []);
+        var search = Targets.Method(Targets.Check(HazardTargets.Current.Search));
+        bool ends = w.TryFindPolygon(from, 10, out var start, out _) & w.TryFindPolygon(to, 10, out var goal, out _);
+        c.That(ends, "both ends on the mesh");
+        object Cache()
+        {
+            var type = search.GetParameters().Single(p => p.Name == "cache").ParameterType;
+            var made = type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).OrderBy(k => k.GetParameters().Length).First();
+            return made.Invoke([.. made.GetParameters().Select(p => p.ParameterType == typeof(NavWorld) ? w : p.ParameterType == typeof(NavQuery) ? new NavQuery(w)
+                : p.ParameterType == typeof(NavAgent) ? (object)Greenlander : p.ParameterType == typeof(float) ? Greenlander.Radius : null!)]);
+        }
+        long Touched(NavAgent agent, long deadline, object? cache)
+        {
+            long t0 = HazardLayer.Counters.SearchesTouched;
+            HazardLayer.With(HazardContext.For(snap, 0, false, from, to), () =>
+            {
+                search.Invoke(new NavQuery(w), [start, from, goal, to, agent, null, deadline, cache, null]);
+                return 0;
+            });
+            return HazardLayer.Counters.SearchesTouched - t0;
+        }
+        c.That(Touched(Greenlander, 0, null) == 1, "an ordinary search: touched");
+        c.That(Touched(Greenlander with { DoorsClosed = true }, 0, null) == 0, "a walker with every door shut (the gate pass): left alone");
+        c.That(Touched(Greenlander, long.MaxValue, null) == 0, "a search with a deadline (a client's proposal): left alone");
+        c.That(Touched(Greenlander, 0, Cache()) == 0, "a search with a portal cache (the gate pass): left alone");
     }
 
     /// <summary>
@@ -390,7 +441,6 @@ static class HazardTests
     static void LimitCut(Checks c)
     {
         Ensure();
-        GuardsOff();
         c.That(WorldLayout.ZoneSize >= 3300, "the zone holds the large mesh", WorldLayout.ZoneSize.ToString());
         var (world, from, to, island) = Large();
         var snap = AcidEverywhere(25);
@@ -412,6 +462,7 @@ static class HazardTests
             return (r, cut, Exhausted() - e0, HitLimit());
         }
 
+        HazardLayer.NoFallback = true; // The cut search alone; the fallback has its own test.
         var plain = Run(null, from, to);
         c.That(plain.Result.Found && plain.Exhausted == 0 && !plain.Cut, "the game's costs: found straight through, no limit", Short(plain.Result));
         var ctx = HazardContext.For(snap, 0, false, from, to);
@@ -437,35 +488,13 @@ static class HazardTests
         c.That(!smallResult.Found && !smallCut && Exhausted() == s0 && HazardLayer.LastKey is null,
             "an island on a small mesh (unreachable at any cost): an exhaustive failure, not a cut", $"cut {smallCut}, game {Exhausted() - s0}");
         c.That(!smallHit, "HitLimit agrees (false)");
+        HazardLayer.NoFallback = false;
 
-        // A memo hit (no search runs): the remembered search's iterations, under the same hazard state.
-        int min = SearchMemo.MinIterations;
-        SearchMemo.MinIterations = 1;
-        EngineGuards.Memo!.Clear();
-        EngineGuards.Switch(false, true);
-        long hits0 = EngineGuards.Counters.MemoHits;
-        var first = Run(ctx, from, to);
-        var again = Run(ctx, from, to);
-        long hits = EngineGuards.Counters.MemoHits - hits0;
-        EngineGuards.Switch(false, false);
-        SearchMemo.MinIterations = min;
-        c.That(first.Cut && again.Cut && hits >= 1 && again.Exhausted == 0, "a remembered cut search (no search ran): still detected as cut, from the memo",
-            $"hits {hits}, cut {first.Cut}/{again.Cut}, game {again.Exhausted}");
-
-        // Skipped by the region guard: proven unreachable at any cost, not a cut.
-        EngineGuards.Labels!.BuildNow(world, RadiusClasses.For(Plain.Radius));
-        EngineGuards.Switch(true, false);
-        long skipped0 = EngineGuards.Counters.Skipped;
-        var skip = Run(ctx, from, island);
-        long skipped = EngineGuards.Counters.Skipped - skipped0;
-        EngineGuards.Switch(false, false);
-        c.That(!skip.Result.Found && !skip.Cut, "a search the region guard skips (the island): not a cut", $"skipped {skipped}, cut {skip.Cut}");
     }
 
     static void Fallback(Checks c)
     {
         Ensure();
-        GuardsOff();
         var (navWorld, from, to, _) = Large();
         var snap = AcidEverywhere(25);
         var ctx = HazardContext.For(snap, 0, false, from, to);
@@ -516,11 +545,10 @@ static class HazardTests
     static void Faults(Checks c)
     {
         Ensure();
-        GuardsOff();
         var log = new List<string>();
         HazardLayer.Install(s_harmony, log.Add);
         for (int i = 0; i < HazardLayer.FaultLimit; i++) HazardLayer.Fault("tests", new InvalidOperationException("made up"));
-        c.That(!HazardLayer.Running && HazardLayer.State.State == GuardState.Faulted, "3 faults: off for the session", HazardLayer.State.ToString());
+        c.That(!HazardLayer.Running && HazardLayer.State.State == LayerState.Faulted, "3 faults: off for the session", HazardLayer.State.ToString());
         c.That(InForce.HazardNotice(new HazardTuning(true, 3, true, 3, 25, 1000, false), HazardLayer.State)?.Contains("3 faults") == true, "the notice says why");
         var (w, g) = World(detour: true);
         var centre = g.At(600, 300);
@@ -622,7 +650,6 @@ static class HazardTests
     static void HooksRun(Checks c)
     {
         Ensure();
-        GuardsOff();
         var set = HazardLayer.Set!;
         lock (HazardLayer.HookRuns) HazardLayer.HookRuns.Clear();
         HazardLayer.CountHooks = true;

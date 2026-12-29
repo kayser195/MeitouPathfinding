@@ -4,8 +4,15 @@ using MeitouPathfinding.Tests;
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
+// The known code's fingerprints on the MeitouClient this was built against, for Engine/KnownPrints.cs.
+if (Environment.GetEnvironmentVariable("MEITOU_PRINTS") == "1")
+{
+    Prints.Write();
+    return 0;
+}
+
 var checks = new Checks();
-foreach (var (name, run) in RuleTests.All.Concat(WaterTests.All).Concat(SettingsTests.All).Concat(DataPassTests.All).Concat(WorkshopTests.All).Concat(WalkerTests.All).Concat(WalkerChainTests.All).Concat(ChainTests.All).Concat(EngineTests.All).Concat(HazardTests.All).Concat(GateTests.All))
+foreach (var (name, run) in RuleTests.All.Concat(WaterTests.All).Concat(SettingsTests.All).Concat(DataPassTests.All).Concat(WorkshopTests.All).Concat(WalkerTests.All).Concat(WalkerChainTests.All).Concat(ChainTests.All).Concat(HazardTests.All).Concat(GateTests.All))
 {
     checks.Begin(name);
     try
