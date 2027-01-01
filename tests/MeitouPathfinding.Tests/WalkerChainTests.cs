@@ -53,6 +53,7 @@ static class WalkerChainTests
         ("walkers chain: a walker just beside the navmesh is put on it at the block limit (1.3.2)", Beside),
         ("walkers chain: the floor band leaves out an unjoined seam in an NPC's own move, never a real wall or for a player (1.3.3)", Seam),
         ("walkers chain: the cursor-back tests the previous waypoint in the floor band (1.3.3)", CursorBackInBand),
+        ("walkers chain: without the game's CanCut only the step back is left out (2.4.1)", WithoutCanCut),
     ];
 
     /// <summary>One follower run in a fresh world: the leader stands at <paramref name="leaderAt"/>; returns the world's requests into the fence
@@ -294,5 +295,35 @@ static class WalkerChainTests
         var player = Run(new WalkerTuning(false, true, false, true), player: true);
         c.That(!player.GoesOn && player.Cursor == 1, "never a player character", player.ToString());
         c.That(Walkers.Counters.RecoverFaults == 0, "no faults");
+    }
+
+    static void WithoutCanCut(Checks c)
+    {
+        var field = typeof(Walkers).GetField("s_canCut", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var canCut = field.GetValue(null);
+        c.That(canCut is not null, "the game's CanCut was found");
+        field.SetValue(null, null);
+        try
+        {
+            Beside(c);
+            var s = new Synth(new ZoneCoordinate(3, 3));
+            s.Rect(300, 300, 400, 400, 0);
+            s.Rect(399.8f, 300, 500, 400, -3f);
+            var (world, _) = WorldOf(s);
+            using var __ = world;
+            Walkers.SetTuning(world, new WalkerTuning(false, true, false, true));
+            var at = new Vector3(s.Ox + 399.9f, 0, s.Oz + 350);
+            var cold = new CharacterCold { Name = "walker", BlockedRepaths = Walkers.BlockedLimit,
+                Path = [new(s.Ox + 380, 0, s.Oz + 350), new(s.Ox + 420, 0, s.Oz + 350)], PathStart = at, PathExact = int.MaxValue };
+            var id = world.Characters.Spawn(new CharacterHot { Position = at, Alive = true, PathCursor = 1, Flags = 4 }, cold, world.Tick);
+            object[] args = [world, world.Characters.Next[id.Slot], cold];
+            bool goesOn = (bool)AsksAgainBlocked.Invoke(null, args)!;
+            c.That(!goesOn && ((CharacterHot)args[1]).PathCursor == 1, "no step back: the game's own answer", goesOn.ToString());
+            c.That(Walkers.Counters.Faults == 0, "no faults");
+        }
+        finally
+        {
+            field.SetValue(null, canCut);
+        }
     }
 }

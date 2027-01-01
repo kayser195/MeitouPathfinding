@@ -11,7 +11,7 @@ static class WorkshopTests
     const string Name = "MeitouPathfinding", WorkshopId = "3857516752";
 
     /// <summary>The .mod header version of the release before this one (2.2.0); the project's must be above it.</summary>
-    const int PreviousVersion = 16;
+    const int PreviousVersion = 17;
 
     /// <summary>
     /// The longest header string allowed (bytes). FCS reads each header string into one shared 4,096-byte buffer it doubles only once, so a
@@ -107,7 +107,7 @@ static class WorkshopTests
             string text = File.ReadAllText(Path.Combine(Root, "tools", "description.txt")).Trim();
             c.That(file.Description.ReplaceLineEndings("\n") == text, "the description is tools/description.txt");
             c.That(text.Contains("MIT since 2.0.0") && text.Contains("1.0.0 to 1.3.4") && text.Contains("CC BY-SA 4.0"), "the licence said: MIT, 1.x CC BY-SA as published");
-            c.That(text.Contains("Requires MeitouClient 0.55.0 or later") && text.Contains("the mod stays on") && !text.Contains("until I update"),
+            c.That(text.Contains("Requires MeitouClient 0.61.0 or later") && text.Contains("the mod stays on") && !text.Contains("until I update"),
                 "the minimum version, and what an update does");
             c.That(text.Contains("Every player needs the same version"), "multiplayer said");
         }),
@@ -152,12 +152,12 @@ static class WorkshopTests
         {
             using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "meitou.json")));
             string version = manifest.RootElement.GetProperty("version").GetString()!;
-            c.That(version == "2.4.0", "meitou.json 2.4.0", version);
-            c.That(File.ReadAllText(Path.Combine(Root, Name + ".csproj")).Contains("<Version>2.4.0</Version>"), "the project 2.4.0");
-            c.That(typeof(PathfindingMod).Assembly.GetName().Version?.ToString(3) == "2.4.0", "the DLL 2.4.0",
+            c.That(version == "2.4.1", "meitou.json 2.4.1", version);
+            c.That(File.ReadAllText(Path.Combine(Root, Name + ".csproj")).Contains("<Version>2.4.1</Version>"), "the project 2.4.1");
+            c.That(typeof(PathfindingMod).Assembly.GetName().Version?.ToString(3) == "2.4.1", "the DLL 2.4.1",
                 typeof(PathfindingMod).Assembly.GetName().Version?.ToString());
-            c.That(typeof(Engine.HazardLayer).Assembly.GetName().Version?.ToString(3) == "2.4.0", "the engine DLL 2.4.0");
-            c.That(File.ReadAllText(Path.Combine(Root, "Engine", "MeitouPathfinding.Engine.csproj")).Contains("<Version>2.4.0</Version>"), "the engine project 2.4.0");
+            c.That(typeof(Engine.HazardLayer).Assembly.GetName().Version?.ToString(3) == "2.4.1", "the engine DLL 2.4.1");
+            c.That(File.ReadAllText(Path.Combine(Root, "Engine", "MeitouPathfinding.Engine.csproj")).Contains("<Version>2.4.1</Version>"), "the engine project 2.4.1");
             // The minimum version and the reference package are one.
             c.That(manifest.RootElement.GetProperty("gameVersion").GetString() == ">=" + Engine.Targets.OldestGame, "the minimum MeitouClient is the checked one");
             foreach (string project in new[] { Name + ".csproj", Path.Combine("Engine", "MeitouPathfinding.Engine.csproj") })

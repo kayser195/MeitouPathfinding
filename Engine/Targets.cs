@@ -30,7 +30,7 @@ public sealed record TargetCheck(TargetSpec Spec, MethodBase? Method, int Actual
 public static class Targets
 {
     /// <summary>The oldest MeitouClient the mod runs on (meitou.json's gameVersion, the reference package).</summary>
-    public const string OldestGame = "0.55.0";
+    public const string OldestGame = "0.61.0";
 
     /// <summary>The largest IL body RyuJIT inlines without AggressiveInlining (DEFAULT_MAX_INLINE_SIZE).</summary>
     public const int MaxInlineIl = 100;

@@ -253,7 +253,9 @@ public static class Walkers
     [ThreadStatic] static List<float>? t_heights;
 
     static Func<IWalkability, NavmeshWalkability?>? s_navOf;
-    static Func<IWalkability, Vector3, Vector3, float, bool>? s_canCut;
+    /// <summary>The game's CanCut (from, to, fine, at most this far); null when this MeitouClient has none that fits: the recovery then runs without
+    /// its step back to the previous waypoint (2.4.1).</summary>
+    static Func<IWalkability, Vector3, Vector3, bool, float, bool>? s_canCut;
     static bool s_installed;
 
     /// <summary>Which fixes could be installed on this MeitouClient (a fix whose target is missing or changed stays off).</summary>
@@ -449,13 +451,13 @@ public static class Walkers
 
         var navOf = asm.GetType(Walk)?.GetMethod("Of", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static, [typeof(IWalkability)]);
         var canCut = asm.GetType(Movement)?.GetMethod("CanCut", BindingFlags.NonPublic | BindingFlags.Static,
-            [typeof(IWalkability), typeof(Vector3), typeof(Vector3), typeof(float)]);
+            [typeof(IWalkability), typeof(Vector3), typeof(Vector3), typeof(bool), typeof(float)]);
         looked["NavmeshWalkability.Of"] = navOf;
         looked["MovementSystem.CanCut"] = canCut;
-        if (navOf is not null) s_navOf = navOf.CreateDelegate<Func<IWalkability, NavmeshWalkability?>>();
-        if (canCut is not null) s_canCut = canCut.CreateDelegate<Func<IWalkability, Vector3, Vector3, float, bool>>();
+        if (navOf?.ReturnType == typeof(NavmeshWalkability)) s_navOf = navOf.CreateDelegate<Func<IWalkability, NavmeshWalkability?>>();
+        if (canCut?.ReturnType == typeof(bool)) s_canCut = canCut.CreateDelegate<Func<IWalkability, Vector3, Vector3, bool, float, bool>>();
         if (s_navOf is null) missing.Add("NavmeshWalkability.Of not found");
-        if (s_canCut is null) missing.Add("MovementSystem.CanCut not found");
+        if (s_canCut is null) missing.Add("the off-mesh recovery's step back to the previous waypoint (MovementSystem.CanCut not found)");
 
         bool backOff = false, recover = false, longSteps = false, floorBand = false;
         // Each fix on its own (2.3.0): one whose hooks use something that is gone, or whose patch fails, is left out and the others go on.
@@ -518,7 +520,7 @@ public static class Walkers
         Fix("off-mesh recovery", [nameof(BlockedPrefix)], () =>
         {
             var blocked = Find(Movement, "AsksAgainBlocked", 3);
-            if (blocked is not null && s_navOf is not null && s_canCut is not null)
+            if (blocked is not null && s_navOf is not null)
             {
                 harmony.Patch(blocked, prefix: Own(nameof(BlockedPrefix)));
                 recover = true;
@@ -924,14 +926,14 @@ public static class Walkers
                 Audit?.Invoke("beside", __2, Vector3.Distance(at, onMesh));
                 return true;
             }
-            if (offMesh) return true;
+            if (offMesh || s_canCut is not { } canCut) return true;
 
             var path = __2.Path;
             int c = __1.PathCursor;
             if (c <= 0 || c >= path.Length) return true;
 
             var walk = __0.Walkability;
-            if (CutsInBand(__0, __2, () => s_canCut!(walk, at, path[c], 10f) || !s_canCut(walk, at, path[c - 1], 10f))) return true;
+            if (CutsInBand(__0, __2, () => canCut(walk, at, path[c], true, 10f) || !canCut(walk, at, path[c - 1], true, 10f))) return true;
 
             __1.PathCursor = c - 1;
             ClearBlocked(__2, provisional);
@@ -950,7 +952,8 @@ public static class Walkers
 
     /// <summary>
     /// Runs the cursor-back's two reachability tests (the game's CanCut) with the wall test the walker's own move uses (1.3.3): inside the floor
-    /// band and its seam rule when the band is on for this world, as the game's test outside a move otherwise.
+    /// band and its seam rule when the band is on for this world, as the game's test outside a move otherwise. The test is the fine one (2.4.1:
+    /// quarter-unit samples near the walker), as the game's own for a walker that has been blocked.
     /// </summary>
     static bool CutsInBand(World world, CharacterCold cold, Func<bool> test)
     {

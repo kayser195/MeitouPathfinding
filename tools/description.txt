@@ -1,7 +1,7 @@
 [h1]Better Pathfinding Meitou[/h1]
 Characters start and stop faster, big animals take shorter detours, land races keep out of the water more, and NPCs get stuck less and walk around hostile towns and acid lakes. It works on every race, vanilla or modded.
 
-[b]Requires MeitouClient 0.55.0 or later.[/b] It does not work on vanilla Kenshi or RE_Kenshi.
+[b]Requires MeitouClient 0.61.0 or later.[/b] It does not work on vanilla Kenshi or RE_Kenshi.
 
 [h2]Movement and routes (every race)[/h2]
 [list]
@@ -27,7 +27,7 @@ Animals ignore the town and acid rules. Nothing is forbidden: if the only way le
 [h2]Test results[/h2]
 [list]
 [*]Walkers passing a hostile town went from 54% of their path inside Stack to 0%, and from 63% inside The Hub to 3%. The way around can be longer.
-[*]An NPC stuck just beside the walkable ground gave up 262 times in 9 game minutes without the fix, and 0 times with it.
+[*]An NPC stuck just beside the walkable ground gave up 262 times in 9 game minutes without the fix, and 0 times with it (measured on MeitouClient 0.40).
 [/list]
 
 [h2]Profiles[/h2]

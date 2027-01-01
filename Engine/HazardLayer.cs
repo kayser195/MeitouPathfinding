@@ -369,7 +369,7 @@ public static class HazardTargets
             new(Query, "Factor", ["Byte", "NavAgent"], false),
             new(Query, "TravelFactor", ["NavRef", "NavAgent"], false),
             new(Query, "Relax", ["CorridorSearch&", "Int32", "ZoneNavMesh", "Int32", "NavRef", "Single"], false),
-            new(Query, "Search", ["CorridorSearch&", "NavRef", "Int64", "GateSearchCache"], false),
+            new(Query, "Search", ["CorridorSearch&", "NavRef", "Int64", "GateSearchCache", "Int32"], false),
             new(Query, "TryFindCorridor", ["Vector3", "Vector3", "NavAgent", "Func`2", "NavRef&", "Corridor&"], false),
             new(Query, "FindPathToward", ["Vector3", "Vector3", "NavAgent"], false),
         ])

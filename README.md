@@ -1,6 +1,6 @@
 # MeitouPathfinding
 
-A MeitouClient code mod (0.55.0 or later, API 9) that tunes pathfinding for every race, vanilla or modded. On top of what MeitouClient
+A MeitouClient code mod (0.61.0 or later, API 9) that tunes pathfinding for every race, vanilla or modded. On top of what MeitouClient
 already fixes, it gives:
 
 - **Acceleration** (next start): every race reaches its speed sooner and stops on its spot (Balanced at least 24, Aggressive at least 30, less
@@ -63,20 +63,20 @@ releases are CC BY-SA 4.0 as published. 2.0.0 contains none of those values.
 
 ## Requirements
 
-- Kenshi with MeitouClient 0.55.0 or later (code-mod API 9). The mod stays on when MeitouClient is updated (2.3.0); only a feature that needs
-  something an update removed turns off, alone and with a notice. MeitouClient 0.49.1 to 0.54.0: use 2.3.0.
-- To build: the .NET 11 SDK; the `Meitou.References` 0.55.0 package is restored by the build.
+- Kenshi with MeitouClient 0.61.0 or later (code-mod API 9). The mod stays on when MeitouClient is updated (2.3.0); only a feature that needs
+  something an update removed turns off, alone and with a notice. MeitouClient 0.55.0 to 0.60.0: use 2.4.0; 0.49.1 to 0.54.0: 2.3.0.
+- To build: the .NET 11 SDK; the `Meitou.References` 0.61.0 package is restored by the build.
 
 ## Install
 
 Copy `bin/Release/MeitouPathfinding/` (`MeitouPathfinding.dll`, `MeitouPathfinding.Engine.dll`, `meitou.json`, `MeitouPathfinding.mod`, `_MeitouPathfinding.info`,
 `_MeitouPathfinding.img`) to `<Kenshi>/mods/MeitouPathfinding/`, enable it in the launcher, and disable any data mod that sets fixed race
-footprint, acceleration or water values (the mod warns if it finds a known one). Build: `~/.dotnet/dotnet build -c Release` (Meitou.References 0.55.0).
+footprint, acceleration or water values (the mod warns if it finds a known one). Build: `~/.dotnet/dotnet build -c Release` (Meitou.References 0.61.0).
 
 The `.info`, `.img` and `.mod` are the Workshop item's own (item 3857516752; the `.mod` carries the author, the Workshop description and the
-header version, 17 since 2.4.0): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
+header version, 18 since 2.4.1): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
 if the `.info` has no Workshop id, or if any text in the `.mod` header is over 8,000 bytes: FCS cannot read a header text over 8,192 bytes and
-crashes while it opens (2.1.1's first `.mod`, with an 8,254-byte description, did). The description is 4,942 bytes.
+crashes while it opens (2.1.1's first `.mod`, with an 8,254-byte description, did). The description is 4,974 bytes.
 
 ## Multiplayer
 
@@ -365,7 +365,7 @@ from, and the races are tuned twice.
 
 `~/.dotnet/dotnet build tests/MeitouPathfinding.Tests -c Debug` then run `tests/MeitouPathfinding.Tests/bin/Debug/net11.0/MeitouPathfinding.Tests`
 (a console runner; exit code = failed checks; Debug, so the mod's Release folder is not rebuilt against the game's own assemblies). It builds
-against an installed MeitouClient (`-p:MeitouGameDir=<release folder>`, default `~/.local/share/Meitou/versions/0.56.0`) and checks: the 4.5
+against an installed MeitouClient (`-p:MeitouGameDir=<release folder>`, default `~/.local/share/Meitou/versions/0.61.0`) and checks: the 4.5
 floor (every footprint over 4.5 at every scale and hull, sized and flat), races at exactly 4.5, the body footprint (half hull) with base-game
 values, water-loving races, flat mode, acceleration, the placeholder fix (pattern, base-game races excluded, VanillaSafe, the setting off), the
 water threshold, the route command, the data pass on made-up game data through the game's own loader and data context, the 2.0.0 presets, the
@@ -401,6 +401,10 @@ screen, and the navmesh cache rebuild time.
 
 ## Changes
 
+- **2.4.1:** the off-mesh recovery works again. MeitouClient 0.60.0 gave `MovementSystem.CanCut` one more parameter (a finer test, which the game
+  uses for a walker that has been blocked), so 2.4.0 did not find it and left the whole recovery out. The recovery now asks for that finer test, and
+  only its step back to the previous waypoint needs `CanCut`: should it change again, putting walkers back on the navmesh goes on. Needs
+  MeitouClient 0.61.0 or later. Known code: 0.61.0. `.mod` header version 18. No setting key or default changed.
 - **2.4.0:** hostile towns and acid water work again on MeitouClient 0.55.0 and later, whose reworked path search had switched them off in 2.3.0;
   the layer now hooks fewer and larger steps of the search and finds them under other names too. A search cut at the limit is run again at once,
   and the way to the nearest point of an unreachable goal avoids hazards too. The engine guards (*Skip hopeless searches*, *Remember repeated

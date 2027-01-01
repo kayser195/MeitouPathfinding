@@ -345,13 +345,14 @@ static class HazardTests
             for (int j = 10; j <= 11; j++) g.Add(i, j);
         for (int i = 30; i < 32; i++)
             for (int j = 5; j <= 6; j++) g.Add(i, j);
+        // A mesh of its own for each: since 0.60/0.61 the game reuses a search that just failed between the same points on the same mesh.
         var small = g.Build();
         var from = g.At(50, 300);
         var island = g.At(1550, 300);
         var centre = g.At(600, 300);
         var snap = new HazardSnapshot(HazardGeometry.Synthetic([new HazardSite(0, centre.X, centre.Z, 150, TownType.Town)], NoAcid), Settings, [[0]], []);
         var (plain, _) = Toward(small, null, from, island, Greenlander);
-        var (round, more) = Toward(small, HazardContext.For(snap, 0, false, from, island), from, island, Greenlander);
+        var (round, more) = Toward(g.Build(), HazardContext.For(snap, 0, false, from, island), from, island, Greenlander);
         c.That(plain.Found && round.Found && Vector3.Distance(plain.Points[^1], round.Points[^1]) < 0.01f, "explored to the end: the game's own nearest point",
             $"{plain.Points[^1]} {round.Points[^1]}");
         c.That(more == 0 && Enters(plain, centre, 150) && !Enters(round, centre, 150), "from the costed tree: no second search, and the way goes round the town", more.ToString());
