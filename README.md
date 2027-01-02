@@ -71,7 +71,7 @@ Copy `bin/Release/MeitouPathfinding/` (`MeitouPathfinding.dll`, `MeitouPathfindi
 footprint, acceleration or water values (the mod warns if it finds a known one). Build: `~/.dotnet/dotnet build -c Release` (Meitou.References 0.61.0).
 
 The `.info`, `.img` and `.mod` are the Workshop item's own (item 3857516752; the `.mod` carries the author, the Workshop description and the
-header version, 19 since 3.0.0): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
+header version, 20 since 3.1.0): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
 if the `.info` has no Workshop id, or if any text in the `.mod` header is over 8,000 bytes: FCS cannot read a header text over 8,192 bytes and
 crashes while it opens (2.1.1's first `.mod`, with an 8,254-byte description, did). The description is 4,974 bytes.
 
@@ -354,6 +354,7 @@ that was really stuck.
 
 - **3.1.0:** NPCs go round hostile towns and acid water on far trips too. Four new fixes for walking: away from the edges of stairs, leaders through
   their own group, walkers stuck on the spot or on a ledge, and shorter searches for herds of large animals and for trips with no route. Settings layout 7.
+  Known code: 0.63.0. Needs MeitouClient 0.61.0 or later. `.mod` header version 20.
 - **3.0.0:** eight new fixes for paths and walking, for your own characters too (see *Paths and walking*): piers and bridges on far routes, the path's
   own floor, no loops, free at walls, down from steep ground, fewer follower asks, straighter walking, and waiting for followers. Of the four
   walker fixes of 1.3.0 only the off-mesh recovery stays, as one of them; the others are gone with their settings and rows. Settings layout 6. Needs MeitouClient 0.61.0 or later. `.mod` header version 19.

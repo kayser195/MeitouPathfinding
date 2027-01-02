@@ -10,8 +10,8 @@ static class WorkshopTests
 {
     const string Name = "MeitouPathfinding", WorkshopId = "3857516752";
 
-    /// <summary>The .mod header version of the release before this one (2.4.1); the project's must be above it.</summary>
-    const int PreviousVersion = 18;
+    /// <summary>The .mod header version of the release before this one (3.0.0); the project's must be above it.</summary>
+    const int PreviousVersion = 19;
 
     /// <summary>
     /// The longest header string allowed (bytes). FCS reads each header string into one shared 4,096-byte buffer it doubles only once, so a
