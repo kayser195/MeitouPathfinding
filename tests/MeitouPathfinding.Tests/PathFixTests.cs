@@ -277,6 +277,23 @@ static class PathFixTests
             c.That(hot.Position.X > s.Ox + 459 && hot.Position.X < s.Ox + 480 && MathF.Abs(hot.Position.Y + 50) < 2, "it is on the other side", $"{hot.Position} after {ticks}");
             c.That(ticks is > 50 and < 120, "on foot, 30 units a second", ticks.ToString());
             c.That((hot.Flags & (ushort)MoveFlags.NeedPath) != 0, "and asks for its path from there");
+
+            // Its follower, at the island's other end: first to where the leader left it, then across.
+            Vector3 left = At(398, 350), over = At(464, 350);
+            var way = (Vector3[]?)Hook("WayAlong", nav, At(305, 320), left, over);
+            c.That(way is { Length: > 1 } && way[^1] == over && Vector3.Distance(way[^2], left) < 15, "a follower goes by where its leader left", way is null ? "none" : string.Join(" ", way));
+            c.That(Hook("WayAlong", nav, At(700, 350), left, over) is null, "one not on the island: no way");
+            memo = Memo(Cold());
+            hot = Hot(305);
+            Hook("Send", 1L, 1 / 30f, way, hot, memo);
+            memo!.GetType().GetField("Along")!.SetValue(memo, true);
+            for (ticks = 0; ticks < 900 && Field(memo, "Out") is not null; ticks++)
+            {
+                object?[] args = [2L + ticks, 1 / 30f, nav, hot, hot, cold, memo];
+                Hook("StepOut", args);
+                hot = (CharacterHot)args[4]!;
+            }
+            c.That(Vector2.Distance(new(hot.Position.X, hot.Position.Z), new(over.X, over.Z)) < 2, "and is across as well", $"{hot.Position} after {ticks}");
         }),
         ("path fixes: only a large animal's short hop is searched less", c =>
         {

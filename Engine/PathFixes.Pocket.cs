@@ -62,15 +62,18 @@ public static partial class PathFixes
         }
 
         (m.OutGoal, m.PocketSince, m.Along) = (n.Goal, 0, false);
-        (m.SentAt, m.SentFrom, m.SentTo) = (tick, me, to);
-        Send(tick, second, to, n, m);
+        (m.SentAt, m.SentFrom, m.SentTo) = (tick, n.Position, to);
+        Send(tick, second, [to], n, m);
         Act(PathFix.Free);
     }
 
-    static void Send(long tick, float second, Vector3 to, in CharacterHot n, Memo m)
+    /// <summary>Has one walk from point to point, straight and over the ground.</summary>
+    static void Send(long tick, float second, Vector3[] way, in CharacterHot n, Memo m)
     {
-        m.OutUntil = tick + (long)((5 + 2 * Vector2.Distance(Flat(to), Flat(n.Position)) / MathF.Max(MathF.Min(OutSpeed, n.MaxSpeed * 0.5f), 1)) / second);
-        m.Out = to;
+        float far = Vector2.Distance(Flat(n.Position), Flat(way[0]));
+        for (int i = 1; i < way.Length; i++) far += Vector2.Distance(Flat(way[i - 1]), Flat(way[i]));
+        m.OutUntil = tick + (long)((5 + 2 * far / MathF.Max(MathF.Min(OutSpeed, n.MaxSpeed * 0.5f), 1)) / second);
+        (m.Out, m.OutWay, m.OutAt) = (way[0], way, 0);
     }
 
     /// <summary>A follower whose leader was sent across from close by in the last minute goes the same way: on its own it is left behind for good.</summary>
@@ -83,13 +86,35 @@ public static partial class PathFixes
 
         // What the leader's step wrote this very tick is not read: the steps of one tick run side by side.
         long since = tick - sent.SentAt;
-        if (sent.SentAt == 0 || since < 2 || since * world.TickSeconds > AlongSeconds || Vector2.Distance(Flat(n.Position), sent.SentFrom) > PocketReach) return;
+        if (sent.SentAt == 0 || since < 2 || since * world.TickSeconds > AlongSeconds || Vector2.Distance(Flat(n.Position), Flat(sent.SentFrom)) > PocketReach) return;
 
         var m = MemoOf(cold, n.Position);
-        if (m.AlongAt == sent.SentAt || !Walkable(world.Walkability, n.Position, Flat(sent.SentTo), cold.FootprintRadius)) return;
+        if (m.AlongAt == sent.SentAt) return;
 
-        (m.AlongAt, m.Along) = (sent.SentAt, true);
-        Send(tick, world.TickSeconds, sent.SentTo, n, m);
+        m.AlongAt = sent.SentAt;
+        var walk = world.Walkability;
+        Vector3[]? way = Walkable(walk, n.Position, Flat(sent.SentTo), cold.FootprintRadius) ? [sent.SentTo] : WayAlong(walk, n.Position, sent.SentFrom, sent.SentTo);
+        if (way is null) return;
+
+        m.Along = true;
+        Send(tick, world.TickSeconds, way, n, m);
+    }
+
+    /// <summary>The way over the island to where the leader left it and on after it; null when there is none, or it leaves the ground.</summary>
+    static Vector3[]? WayAlong(IWalkability walk, Vector3 at, Vector3 from, Vector3 to)
+    {
+        var path = walk.FindPath(at, from);
+        if (!path.Found || path.Exact < path.Points.Count || Vector2.Distance(Flat(path.Points[^1]), Flat(from)) > 15) return null;
+
+        float far = 0;
+        var last = at;
+        foreach (var point in path.Points)
+        {
+            far += Vector2.Distance(Flat(last), Flat(point));
+            last = point;
+            if (far > 3 * PocketReach || MathF.Abs(walk.TerrainHeight(point.X, point.Z) - point.Y) > 6) return null;
+        }
+        return [.. path.Points, to];
     }
 
     /// <summary>Walkable ground past a short gap from which the game's path leads clearly nearer the goal than from here; else null.</summary>
@@ -169,6 +194,11 @@ public static partial class PathFixes
 
         var way = Flat(to) - Flat(p.Position);
         float d = way.Length(), speed = MathF.Min(OutSpeed, n.MaxSpeed * 0.5f), l = MathF.Min(d, speed * dt);
+        if (d < 1 && m.OutAt + 1 < m.OutWay.Length)
+        {
+            m.Out = m.OutWay[++m.OutAt];
+            return;
+        }
         if (d < 1)
         {
             m.Out = null;

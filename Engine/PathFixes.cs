@@ -154,6 +154,12 @@ public static partial class PathFixes
         /// <summary>The walkable ground it crosses a gap to, or null; for which goal, and until when.</summary>
         public Vector3? Out;
 
+        /// <summary>All the points it walks to on its way out, and which one <see cref="Out"/> is.</summary>
+        public Vector3[] OutWay = [];
+
+        /// <inheritdoc cref="OutWay"/>
+        public int OutAt;
+
         /// <inheritdoc cref="Out"/>
         public Vector2 OutGoal;
 
@@ -164,7 +170,7 @@ public static partial class PathFixes
         public long SentAt;
 
         /// <inheritdoc cref="SentAt"/>
-        public Vector2 SentFrom;
+        public Vector3 SentFrom;
 
         /// <inheritdoc cref="SentAt"/>
         public Vector3 SentTo;
@@ -289,6 +295,8 @@ public static partial class PathFixes
             hasher.Add(m.PocketSince);
             hasher.Add(m.Out is null ? 0 : 1);
             hasher.Add(m.Out ?? default);
+            foreach (var point in m.OutWay) hasher.Add(point);
+            hasher.Add(m.OutAt);
             hasher.Add(m.OutGoal);
             hasher.Add(m.OutUntil);
             hasher.Add(m.SentAt);
