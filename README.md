@@ -14,10 +14,11 @@ already fixes, it gives:
   land race under 10 to 10, the Shek's own). Water-loving races (any negative value: crabs, fishmen, raptors, turtles, leviathans) keep theirs.
 - **Road preference** (live): every profile keeps the faction's own; a separate switch and slider set the player's.
 - Profiles (VanillaSafe, Balanced, Aggressive) with **Ctrl+Shift+N**, an "In force" view, and a warning when a data mod that sets the same race values is on.
-- **Paths and walking** (3.0.0; live, nine switches, on in Balanced and Aggressive, off in VanillaSafe; **everyone, your own characters
+- **Paths and walking** (3.0.0 and 3.1.0; live, 13 switches, on in Balanced and Aggressive, off in VanillaSafe; **everyone, your own characters
   too**): far routes use your piers and bridges, walkers keep to the floor their path is on, routes leave loops out, walkers rubbing at walls get
-  free, followers ask for paths less often, small kinks are walked straight, a leader waits for its followers, and NPCs stuck off the walkable
-  ground are put back (this one NPCs only). See *Paths and walking*.
+  free, followers ask for paths less often, small kinks are walked straight, a leader waits for its followers, walkers keep away from
+  edges where there is room, leaders get through their own group, walkers stuck on the spot or on a ledge get free, large herds search less, and
+  NPCs stuck off the walkable ground are put back (this one NPCs only). See *Paths and walking*.
 - **Hostile towns and acid water** (2.1.0; live, on in Balanced and Aggressive, off in VanillaSafe; **NPCs only**): NPC paths go round the
   placed towns of factions hostile to them and round deep water in acidic regions, when a way round costs less than the higher cost inside
   (towns x3, Aggressive x5; acid water x3 the walker's own water cost; at most 25 per unit). Never forbidden: when the only way leads through,
@@ -143,13 +144,23 @@ looked for) lives per character, enters the world hash while a fix is on and is 
   the way is clear.
 - **Wait for followers** (`WaitForFollowers`). One of your characters that others are told to follow takes the last one's top speed when that one
   is 120 behind, down to 40 percent under it at 500. Beyond 4,000 nobody waits; nor in a fight.
+- **Keep away from edges** (`KeepFromEdges`, 3.1.0). A path's corners keep farther from walls and drops where there is room (up to 4 units), so
+  walkers no longer go along the very edge of stairs and ramps. Narrow ways are used as before.
+- **Leaders get through their own group** (`LeadersGetThrough`, 3.1.0). A leader on its way is not pushed about by members of its own squad. Not in
+  a fight.
+- **Free walkers stuck on the spot** (`FreeStuckWalkers`, 3.1.0). Three rules. Eight seconds of walking without getting on: the walker follows its
+  path's line for 4 seconds, at most 5 times on one spot. An NPC given 8 or more rough paths within 300 units over at least 50 seconds is trapped
+  on a ledge: it looks up to 320 round for walkable ground past a gap that leads at least 150 nearer its goal and crosses over, and its squad goes
+  the same way. An NPC that stands 15 seconds at the foot of a roof its goal was drawn on ends its walk there.
+- **Shorter searches for herds** (`ShortHerdSearches`, 3.1.0). A large animal's (path radius 10 or more) search for a place less than 600 away ends
+  after 6,000 polygons, not 100,000; it then goes to the nearest point, as the game has it do at its own limit.
 - **Put stuck NPCs back on walkable ground** (`RecoverOffMesh`, kept from 1.3.0; NPCs only). When an NPC's blocked tries are used up and it
   stands off the navmesh, it goes back to the last point it passed that is on it (at most 30 away), or just inside the edge it stands beside
   (at most 5), once in 60 seconds. Without it, test games had NPCs standing off the navmesh for up to two minutes at a time.
 
 *Mod Settings > MeitouPathfinding > So far > Paths and walking so far* counts how often each acted since the game started. For telemetry,
 `MeitouPathfinding.Engine.PathFixes.Snapshot()` (public, static) gives `installed.*`, `world.*`, `*.acted` and `*.faults` for `piers`, `floors`,
-`loops`, `corners`, `slopes`, `followers`, `straight`, `wait` and `recover`.
+`loops`, `corners`, `slopes`, `followers`, `straight`, `wait`, `recover`, `room`, `lead`, `free` and `hops`.
 
 **Three of the four walker fixes of 1.3.0 are gone** (back-off, long steps in pieces, walls from the walker's own floor only). On MeitouClient
 0.62.0 the first two showed no clear gain over the game's own handling, and the third made an NPC held at a wall give its walk up again and
@@ -175,7 +186,9 @@ less, and goes through when it does not (the only bridge, the only pass).
   to its goal; other walks cost nothing extra to search.
 - **Who.** NPCs only. Player characters, anyone in a player's squad or a player faction, and animals are never touched. Player towns
   (placed and built) do not count unless *Player towns count as hostile towns* is on (off by default, every profile).
-- **What it leaves alone:** long road trips (MeitouClient's long routes and road walks), a client's route proposals, the
+- **Far routes (3.1.0).** The rough part of a long route and road walks go round hostile towns and acid water as well, when that costs
+  less. Should this part fail 3 times, it alone is off and the rest of the layer stays on.
+- **What it leaves alone:** a client's route proposals, the
   gate pass and combat steering. It does not see spawned camps or nests (Dust Bandit camps are not placed sites), acid ground or acid rain.
 - **Never a false "no path".** A search the layer touched that stops at the game's 100,000-polygon limit is run again at once at the game's own
   costs, and that is the answer, so the layer never decides whether a goal is reachable, nor what the game's unreachable memory keeps (that
@@ -298,6 +311,9 @@ player towns off). No notice is shown.
 Custom keeps its values and gets them on. The off-mesh recovery keeps its value. The three other walker fixes' switches are retired (hidden, no
 longer used) and leave the file.
 
+**Settings from 3.0.0 (3.1.0, layout 7).** The four new walking switches take the saved profile's values: off in VanillaSafe, on in the others,
+Custom gets them on.
+
 ## Compatibility check
 
 If a known data mod that sets fixed race footprint, acceleration or water values is in the load order (checked by file name), the mod logs a
@@ -335,6 +351,8 @@ that was really stuck.
 
 ## Changes
 
+- **3.1.0:** NPCs go round hostile towns and acid water on far trips too. Four new fixes for walking: away from the edges of stairs, leaders through
+  their own group, walkers stuck on the spot or on a ledge, and shorter searches for herds of large animals. Settings layout 7.
 - **3.0.0:** eight new fixes for paths and walking, for your own characters too (see *Paths and walking*): piers and bridges on far routes, the path's
   own floor, no loops, free at walls, down from steep ground, fewer follower asks, straighter walking, and waiting for followers. Of the four
   walker fixes of 1.3.0 only the off-mesh recovery stays, as one of them; the others are gone with their settings and rows. Settings layout 6. Needs MeitouClient 0.61.0 or later. `.mod` header version 19.
