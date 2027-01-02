@@ -34,6 +34,7 @@ sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
         (nameof(PathfindingSettings.FollowersAskLess), false, true, true),
         (nameof(PathfindingSettings.StraighterPaths), false, true, true),
         (nameof(PathfindingSettings.KeepFromEdges), false, true, true),
+        (nameof(PathfindingSettings.LeadersGetThrough), false, true, true),
         (nameof(PathfindingSettings.WaitForFollowers), false, true, true),
         (nameof(PathfindingSettings.RecoverOffMesh), false, true, true),
         (nameof(PathfindingSettings.AvoidHostileTowns), false, true, true),

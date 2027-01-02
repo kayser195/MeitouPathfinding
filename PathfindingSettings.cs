@@ -258,6 +258,14 @@ public sealed class PathfindingSettings
     public bool KeepFromEdges { get; set; } = true;
 
     /// <summary>
+    /// A leader on its way is not pushed about by its own squad, which makes way (3.1.0, <see cref="Engine.PathFix.Lead"/>).
+    /// </summary>
+    [Setting("Leaders get through their own group", Hint = "A leader that turns round in the middle of its group is no longer pushed about by it: the others make "
+        + "way. Herds of large animals stood jammed for a minute. In a fight nothing changes. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool LeadersGetThrough { get; set; } = true;
+
+    /// <summary>
     /// One of your characters that others are told to follow slows down while the last of them falls more than 12 metres behind, down to a bit under that one's own speed, so a Garru keeps up (3.0.0, <see cref="Engine.PathFix.Wait"/>).
     /// </summary>
     [Setting("Wait for followers", Hint = "One of your characters that others are told to follow slows down while the last of them falls more than 12 metres "

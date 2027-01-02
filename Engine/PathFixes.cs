@@ -45,8 +45,11 @@ public enum PathFix
     /// <summary>A path's corners keep farther from walls and drops where there is room, as on stairs.</summary>
     Room = 512,
 
+    /// <summary>A leader on its way is not pushed about by its own squad, which makes way.</summary>
+    Lead = 1024,
+
     /// <summary>Every fix.</summary>
-    All = 1023,
+    All = 2047,
 }
 
 /// <summary>
@@ -63,7 +66,7 @@ public static partial class PathFixes
     public const int FaultLimit = 3;
 
     /// <summary>The fixes one by one, in the order of their counters.</summary>
-    public static readonly PathFix[] Each = [PathFix.Piers, PathFix.Floors, PathFix.Loops, PathFix.Corners, PathFix.Slopes, PathFix.Followers, PathFix.Straight, PathFix.Wait, PathFix.Recover, PathFix.Room];
+    public static readonly PathFix[] Each = [PathFix.Piers, PathFix.Floors, PathFix.Loops, PathFix.Corners, PathFix.Slopes, PathFix.Followers, PathFix.Straight, PathFix.Wait, PathFix.Recover, PathFix.Room, PathFix.Lead];
 
     /// <summary>One world's switches, and what its walkers' waiting looked up this tick.</summary>
     sealed class WorldState
@@ -259,6 +262,7 @@ public static partial class PathFixes
         PathFix.Wait => "wait for followers",
         PathFix.Recover => "back on walkable ground",
         PathFix.Room => "room at edges",
+        PathFix.Lead => "leaders get through",
         _ => "?",
     };
 
@@ -385,6 +389,15 @@ public static partial class PathFixes
                     harmony.Patch(Find(typeof(NavmeshWalkability), "FindPath", "Vector3 Vector3 NavAgent List`1"), postfix: Own(nameof(FindPathPostfix)))))
                 fixes |= PathFix.Straight;
         }
+        if (Try(Name(PathFix.Lead), [nameof(StepBodyPrefix), nameof(StepBodyFinalizer), nameof(NotePushPrefix), nameof(InTheWayPrefix)], () =>
+            {
+                var note = Move("NotePushOut", "Int32 CharacterCold Vector2 Single SeparationState&");
+                var way = Move("InTheWay", "CharacterHot& CharacterCold Boolean");
+                var step = Move("StepBody", "World Int32 CharacterHot& CharacterHot& CharacterCold StepState&");
+                harmony.Patch(way, prefix: Own(nameof(InTheWayPrefix)));
+                harmony.Patch(note, prefix: Own(nameof(NotePushPrefix)));
+                harmony.Patch(step, prefix: Own(nameof(StepBodyPrefix)), finalizer: Own(nameof(StepBodyFinalizer)));
+            })) fixes |= PathFix.Lead;
         if (Try(Name(PathFix.Room), [nameof(PortalsTranspiler), nameof(RoomOf)], () =>
             {
                 var portals = typeof(NavQuery).GetMethods(any).Where(m => m.Name == "Portals" && m.GetParameters().Any(p => p.ParameterType == typeof(NavAgent))).ToList();

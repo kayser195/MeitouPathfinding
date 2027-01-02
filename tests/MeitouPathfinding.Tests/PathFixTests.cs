@@ -134,6 +134,45 @@ static class PathFixTests
             c.That(!Passed(6), "the corner is not passed from afar");
             c.That(Passed(1), "but once touched");
         }),
+        ("path fixes: a walker held off the navmesh walks the ground to it, whichever way the game counts its blocks", c =>
+        {
+            var (world, _, s) = Made(PathFix.Slopes, s => s.Rect(300, 300, 400, 400, -50));
+            using var _ = world;
+            Vector3 At(float x, float z) => new(s.Ox + x, -50, s.Oz + z);
+            (bool Game, Vector3 At) Held(byte mesh, byte rough)
+            {
+                var cold = new CharacterCold { Name = "trader", Path = [At(900, 350)], PathStart = At(430, 350), PathExact = 0, BlockedRepaths = mesh, ProvisionalBlocked = rough };
+                object?[] args = [world, 0, new CharacterHot { Position = At(430, 350), Alive = true, MaxSpeed = 90, Flags = (ushort)MoveFlags.HasPath }, cold];
+                bool game = (bool)Hook("HoldPrefix", args)!;
+                return (game, ((CharacterHot)args[2]!).Position);
+            }
+            c.That(Held(0, 1) is (true, _), "the first blocks are the game's");
+            var held = Held(0, 3);
+            c.That(!held.Game && held.At.X < s.Ox + 430, "held on the rough part of its path: toward the walkable ground", held.ToString());
+            c.That(!Held(3, 0).Game, "held on the searched part: as well");
+            PathFixes.SetTuning(world, PathFix.All & ~PathFix.Slopes);
+            c.That(Held(0, 3) is (true, _), "the switch off: the game's own");
+        }),
+        ("path fixes: corners keep more room, and less never", c =>
+        {
+            var (world, _, _) = Made(PathFix.Room, s => s.Rect(300, 300, 400, 400, 0));
+            using var _ = world;
+            float Room(float radius) => (float)Hook("RoomOf", radius)!;
+            c.That(Room(4) == 7 && Room(20) == 24 && Room(1) == 1.75f, "a human 7, a giant 4 more", $"{Room(4)} {Room(20)} {Room(1)}");
+            PathFixes.SetTuning(world, PathFix.All & ~PathFix.Room);
+            c.That(Room(4) == 4, "the switch off: the footprint");
+        }),
+        ("path fixes: a leader on its way takes no push from its own squad", c =>
+        {
+            c.That(Hook("NotePushPrefix", new CharacterCold { SquadId = 3 }) is true, "nobody leads on this thread: the game's own");
+            var leads = typeof(PathFixes).GetField("t_leadsPlusOne", BindingFlags.NonPublic | BindingFlags.Static)!;
+            leads.SetValue(null, 4);
+            c.That(Hook("NotePushPrefix", new CharacterCold { SquadId = 3 }) is false, "one of its squad makes way");
+            c.That(Hook("NotePushPrefix", new CharacterCold { SquadId = 2 }) is true, "a stranger does not");
+            c.That(Hook("NotePushPrefix", new CharacterCold { SquadId = 3, InCombat = true }) is true, "nor one that fights");
+            Hook("StepBodyFinalizer");
+            c.That(Hook("NotePushPrefix", new CharacterCold { SquadId = 3 }) is true, "after its step: the game's own");
+        }),
         ("path fixes: an NPC stuck off the walkable ground is put back on it, once a minute", c =>
         {
             var (world, _, s) = Made(PathFix.Recover, s => s.Rect(300, 300, 400, 400, 0));

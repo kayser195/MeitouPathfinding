@@ -112,7 +112,7 @@ static class SavedSettings
     /// (VanillaSafe: off; Balanced and Aggressive: theirs); Custom keeps every value it has and gets them at Balanced's, the defaults.</item>
     /// <item>Layout 5 (2.1.0) to 6 (3.0.0): the path fixes (<see cref="PathFixKeys"/>) likewise; the off-mesh recovery
     /// (1.3.0) keeps its value, and the three retired walker fixes go back to their defaults.</item>
-    /// <item>Layout 6 (3.0.0) to 7 (3.1.0): <see cref="PathfindingSettings.KeepFromEdges"/> likewise.</item>
+    /// <item>Layout 6 (3.0.0) to 7 (3.1.0): <see cref="NewIn7"/> likewise.</item>
     /// </list>
     /// </summary>
     public static Migration Plan(PathfindingSettings settings)
@@ -169,8 +169,8 @@ static class SavedSettings
         if (settings.SettingsLayout < 6)
             foreach (string key in PathFixKeys.Where(k => k != nameof(PathfindingSettings.RecoverOffMesh))) Set(v, key, ProfileSync.PresetValue(key, v.Profile));
 
-        // To layout 7 (3.1.0): its new switch the same way.
-        Set(v, nameof(PathfindingSettings.KeepFromEdges), ProfileSync.PresetValue(nameof(PathfindingSettings.KeepFromEdges), v.Profile));
+        // To layout 7 (3.1.0): its new switches the same way.
+        foreach (string key in NewIn7) Set(v, key, ProfileSync.PresetValue(key, v.Profile));
         v.BackOffUnreachable = v.LongStepsInPieces = v.WallFloorBand = true;
         v.SettingsLayout = PathfindingSettings.CurrentLayout;
 
@@ -190,6 +190,11 @@ static class SavedSettings
     ];
 
     /// <summary>
+    /// The path fixes' switches layout 7 (3.1.0) added.
+    /// </summary>
+    public static readonly string[] NewIn7 = [nameof(PathfindingSettings.KeepFromEdges), nameof(PathfindingSettings.LeadersGetThrough)];
+
+    /// <summary>
     /// The path fixes' switches, all but the last added by layout 6 (3.0.0), all governed by the profile.
     /// </summary>
     public static readonly string[] PathFixKeys =
@@ -204,6 +209,7 @@ static class SavedSettings
         nameof(PathfindingSettings.WaitForFollowers),
         nameof(PathfindingSettings.RecoverOffMesh),
         nameof(PathfindingSettings.KeepFromEdges),
+        nameof(PathfindingSettings.LeadersGetThrough),
     ];
 
     /// <summary>
