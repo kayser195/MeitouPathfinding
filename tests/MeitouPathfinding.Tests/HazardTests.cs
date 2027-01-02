@@ -59,6 +59,13 @@ static class HazardTests
 
     static void Far(Checks c)
     {
+        // The game's own array of road points, read and made again as four floats each (the first build took it for a Vector4[], which Array.Copy refuses).
+        var point = typeof(NavmeshWalkability).Assembly.GetType("Meitou.Simulation.RoadWaypoint") ?? typeof(NavmeshWalkability).Assembly.GetTypes().Single(t => t.Name == "RoadWaypoint");
+        var road = Array.CreateInstance(point, 2);
+        HazardLayer.Points(road)[1] = new(1, 2, 3, 40);
+        c.That(Equals(road.GetValue(1), Activator.CreateInstance(point, new Vector3(1, 2, 3), 40f)), "a road point written as four floats is the game's", $"{road.GetValue(1)}");
+        c.That(HazardLayer.Points(road)[1] == new Vector4(1, 2, 3, 40), "and read back");
+
         var none = new Dictionary<CharacterId, HazardWalker>();
         var (from, to) = (new Vector3(-10000, 100, 0), new Vector3(10000, 100, 0));
         // The terrain grid's stand-in: round the disc by a square corner; `far`: how far out it must go.

@@ -512,7 +512,7 @@ public static partial class HazardLayer
             ["hazard.detours"] = c.Detours, ["hazard.capped"] = c.Capped, ["hazard.limitCuts"] = c.LimitCuts,
             ["hazard.fallbackRuns"] = c.FallbackRuns, ["hazard.fallbackFound"] = c.FallbackFound, ["hazard.snapshots"] = c.Snapshots,
             ["hazard.tables"] = c.Tables, ["hazard.tablePolygons"] = c.TablePolygons, ["hazard.faults"] = c.Faults,
-            ["hazard.farRoutes"] = FarCounters.Routes, ["hazard.farTouched"] = FarCounters.Touched, ["hazard.farRound"] = FarCounters.Round,
+            ["hazard.farRoutes"] = FarCounters.Routes, ["hazard.farTouched"] = FarCounters.Touched, ["hazard.farRound"] = FarCounters.Round, ["hazard.farFaults"] = Read(ref s_farFaults),
         };
     }
 
@@ -665,7 +665,7 @@ public static partial class HazardLayer
 
     internal static void ResetForTests()
     {
-        s_faults = 0;
+        s_faults = s_farFaults = 0;
         s_faultLogged = 0;
         if (Set is not null)
         {

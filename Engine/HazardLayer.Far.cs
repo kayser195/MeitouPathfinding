@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Collections;
 using System.Numerics;
 using System.Reflection;
@@ -37,7 +38,7 @@ public static partial class HazardLayer
 
     static FarRough? s_farRough;
     [ThreadStatic] static bool t_far;
-    static long s_farRoutes, s_farTouched, s_farRound;
+    static long s_farRoutes, s_farTouched, s_farRound, s_farFaults;
 
     /// <summary>Far routes looked at, those through a hazard, and the ways round taken.</summary>
     public static (long Routes, long Touched, long Round) FarCounters => (Read(ref s_farRoutes), Read(ref s_farTouched), Read(ref s_farRound));
@@ -71,7 +72,7 @@ public static partial class HazardLayer
 
     static void FarRoughPostfix(NavmeshWalkability __instance, NavAgent __2, Func<Vector3, bool>? __3, ref List<Vector3> __result)
     {
-        if (t_far || !s_on || __3 is not null || __2 is null || t_context is not { } c || __result.Count < 2) return;
+        if (t_far || !FarOn || __3 is not null || __2 is null || t_context is not { } c || __result.Count < 2) return;
         try
         {
             var route = new List<Vector4>(__result.Count);
@@ -81,30 +82,45 @@ public static partial class HazardLayer
         }
         catch (Exception e)
         {
-            Fault("a far route", e);
+            FarFault("a far route", e);
         }
     }
 
     static void FarRoadPostfix(NavmeshWalkability __instance, Vector3 __1, NavAgent __4, ref Array __result)
     {
-        if (t_far || !s_on || __4 is null || t_context is not { } c || __result.Length < 1) return;
+        if (t_far || !FarOn || __4 is null || t_context is not { } c || __result.Length < 1) return;
         try
         {
             // The array is the game's own of (place, width): read as four floats each, checked at the start.
-            var points = Unsafe.As<Vector4[]>(__result);
+            var points = Points(__result);
             var route = new List<Vector4>(points.Length + 1) { new(__1, 0) };
-            route.AddRange(points);
+            foreach (var p in points) route.Add(p);
             if (!Round(c, route, WaterOf(__4), __instance.TerrainHeight, (a, b, bad) => s_farRough!(__instance, a, b, __4, bad))) return;
 
             var made = Array.CreateInstance(__result.GetType().GetElementType()!, route.Count - 1);
-            route.CopyTo(1, Unsafe.As<Vector4[]>(made), 0, route.Count - 1);
+            var into = Points(made);
+            for (int i = 1; i < route.Count; i++) into[i - 1] = route[i];
             __result = made;
         }
         catch (Exception e)
         {
-            Fault("a road route", e);
+            FarFault("a road route", e);
         }
     }
+
+    /// <summary>The road points of an array <see cref="IsPointAndWidth"/> was asked about, as four floats each.</summary>
+    internal static Span<Vector4> Points(Array points) =>
+        MemoryMarshal.CreateSpan(ref Unsafe.As<byte, Vector4>(ref MemoryMarshal.GetArrayDataReference(points)), points.Length);
+
+    /// <summary>A fault in this part: after three only this part is off, and far routes are the game's.</summary>
+    internal static void FarFault(string where, Exception e)
+    {
+        long n = Interlocked.Increment(ref s_farFaults);
+        if (n <= FaultLimit) s_log($"hazard layer: fault in {where}: {e}");
+        if (n == FaultLimit) s_log($"hazard layer: far routes round towns and acid water turned off for the session after {n} faults, the rest runs on.");
+    }
+
+    static bool FarOn => s_on && Read(ref s_farFaults) < FaultLimit;
 
     static float WaterOf(NavAgent agent) => agent.Water.IsSet ? MathF.Max(1, agent.Water.Deep) : 7;
 
