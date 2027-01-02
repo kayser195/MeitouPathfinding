@@ -9,7 +9,7 @@ namespace MeitouPathfinding.Ui;
 /// The mod on the host's thread: the frame view, the route link, the overlapping-mod notice, the settings' notices and the "In force" rows.
 /// Everything here runs on the host's thread (the frame, the settings page and the keys).
 /// </summary>
-sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteLink routes, WalkerLink walkers, HazardLink hazards, OverlappingMods overlapping,
+sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteLink routes, PathFixLink fixes, HazardLink hazards, OverlappingMods overlapping,
     BodyOutcome? bodies, SavedSettings.Migration migration, Action<string> log)
 {
     /// <summary>
@@ -48,8 +48,8 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     /// </summary>
     string? _hazardNotice;
 
-    /// <summary>The walker fixes' notice shown last (2.3.0).</summary>
-    string? _walkerNotice;
+    /// <summary>The path fixes' notice shown last (3.0.0).</summary>
+    string? _pathFixNotice;
 
     /// <summary>
     /// Once a frame: keeps the view, sends the route tuning when it changed, shows the overlapping-mod notice.
@@ -72,11 +72,11 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
             frame.Notify(hazard);
         }
 
-        if (!frame.TitleOpen && InForce.WalkerNotice(WalkerLink.From(settings), Walkers.Available) is { } fixes && fixes != _walkerNotice)
+        if (!frame.TitleOpen && InForce.PathFixNotice(PathFixLink.From(settings), PathFixes.Available) is { } left && left != _pathFixNotice)
         {
-            _walkerNotice = fixes;
-            log(fixes);
-            frame.Notify(fixes);
+            _pathFixNotice = left;
+            log(left);
+            frame.Notify(left);
         }
 
         overlapping.Frame(frame);
@@ -84,7 +84,7 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
 
     /// <summary>
     /// The part of <see cref="Frame"/> that needs no frame view (the tests' host runs it alone): the carried-over settings on the first call, the
-    /// two links, the rows.
+    /// links, the rows.
     /// </summary>
     public void Step(bool titleOpen)
     {
@@ -101,7 +101,7 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
         }
 
         bool sent = routes.Frame(titleOpen);
-        sent |= walkers.Frame(titleOpen);
+        sent |= fixes.Frame(titleOpen);
         sent |= hazards.Frame(titleOpen);
         if (sent || titleOpen) Refresh();
         else if (++_counterFrames >= 60) RefreshCounters();
@@ -124,8 +124,7 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     public void Show()
     {
         Refresh();
-        string text = "Races: " + settings.Shown.Races + " | Routes: " + settings.Shown.Routes + " | Walker fixes: " + settings.Shown.Walkers + "; back-off " + settings.Shown.BackOff + "; followers " + settings.Shown.Followers + "; recovery " + settings.Shown.Recover
-            + "; long steps " + settings.Shown.LongSteps + "; floor band " + settings.Shown.FloorBand
+        string text = "Races: " + settings.Shown.Races + " | Routes: " + settings.Shown.Routes + " | Paths and walking: " + settings.Shown.PathFixes
             + " | Hostile towns and acid water: " + settings.Shown.Hazards;
         log(text);
         if (_frame is { TitleOpen: false } frame) frame.Notify(text);
@@ -142,13 +141,12 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     }
 
     /// <summary>
-    /// Sets the walker fixes' and the hazard layer's rows from their counters.
+    /// Sets the path fixes' and the hazard layer's rows from their counters.
     /// </summary>
     void RefreshCounters()
     {
         _counterFrames = 0;
-        var status = Walkers.Status;
-        InForce.Walkers(settings.Shown, WalkerLink.From(settings), walkers.Sent, Walkers.Available, status, Walkers.Counters);
+        settings.Shown.PathFixes = InForce.PathFixes(PathFixLink.From(settings), PathFixes.Applied, PathFixes.Available, PathFixes.Acted);
         settings.Shown.Hazards = InForce.Hazards(hazards.Sent, HazardLayer.State, HazardLayer.Counters);
         long now = Environment.TickCount64;
         if (_hazardLoggedAt == 0) _hazardLoggedAt = now;
@@ -160,17 +158,18 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
             log("hostile towns and acid water so far: " + settings.Shown.Hazards + $" (towns {c.SearchesTowns}, acid {c.SearchesAcid}; searches cut by the limit "
                 + $"after a raised cost {c.LimitCuts}; requests {c.Requests}, with a context {c.RequestsWithContext}, left alone: player {c.LeftPlayer}, "
                 + $"squad or faction {c.LeftSquad}, animal {c.LeftAnimal})");
+            log("paths and walking so far: " + settings.Shown.PathFixes + ".");
         }
-        if (status.CommandsApplied != _walkerCommandsLogged && status.Applied is { } applied)
+        if (PathFixes.Applied is { } applied && applied != _fixesLogged)
         {
-            _walkerCommandsLogged = status.CommandsApplied;
-            log($"walker fixes: the world applied the host's switches at tick {status.AppliedTick}: {applied.Describe()}.");
+            _fixesLogged = applied;
+            log($"the world applied the host's switches: {PathFixes.Describe(applied)}.");
         }
     }
 
     /// <summary>
-    /// The hazard layer's row in the log every 5 minutes of real time (checked at the rows' refresh) while it has seen searches since the last
-    /// line, so a log shows what the layer did.
+    /// The hazard layer's row and the path fixes' in the log every 5 minutes of real time (checked at the rows' refresh) while it has seen searches since the last
+    /// line, so a log shows what they did.
     /// </summary>
     const long HazardLogEveryMs = 5 * 60 * 1000;
 
@@ -178,9 +177,9 @@ sealed class HostSide(PathfindingSettings settings, ProfileSync profiles, RouteL
     long _hazardLogged;
 
     /// <summary>
-    /// The walker commands applied when the log last said so (one line each time the world applies the host's switches).
+    /// The path fixes in force when the log last said so.
     /// </summary>
-    long _walkerCommandsLogged;
+    PathFix? _fixesLogged;
 
     /// <summary>
     /// The restart notice of <paramref name="setting"/>, or null when it acts at once.

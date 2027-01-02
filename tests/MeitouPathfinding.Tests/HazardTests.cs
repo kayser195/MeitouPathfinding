@@ -598,7 +598,7 @@ static class HazardTests
                 saved[key] = Convert.ToString(Ui.ProfileSync.PresetValue(key, profile), System.Globalization.CultureInfo.InvariantCulture)!;
             var loaded = SavedSettings.FromJson(SettingsTests.Json(saved), "MeitouPathfinding");
             string what = $"2.0.0 {profile}";
-            c.That(loaded.Profile == profile && loaded.SettingsLayout == 5, what + ": profile kept, layout 5", $"{loaded.Profile} {loaded.SettingsLayout}");
+            c.That(loaded.Profile == profile && loaded.SettingsLayout == PathfindingSettings.CurrentLayout, what + ": profile kept, layout 5", $"{loaded.Profile} {loaded.SettingsLayout}");
             foreach (string key in SavedSettings.HazardKeys)
                 c.That(Equals(typeof(PathfindingSettings).GetProperty(key)!.GetValue(loaded), Ui.ProfileSync.PresetValue(key, profile)),
                     $"{what}: {key} takes the profile's value", typeof(PathfindingSettings).GetProperty(key)!.GetValue(loaded)?.ToString());
@@ -609,7 +609,7 @@ static class HazardTests
             var plan = SavedSettings.Plan(settings);
             profiles.Upgrade(plan.Changes);
             profiles.Reconcile();
-            c.That(refused.Count == 0 && settings.Profile == profile && settings.SettingsLayout == 5 && !plan.Notice,
+            c.That(refused.Count == 0 && settings.Profile == profile && settings.SettingsLayout == PathfindingSettings.CurrentLayout && !plan.Notice,
                 what + " (game's group): still the profile, layout 5, no notice", $"{settings.Profile} {settings.SettingsLayout} {plan.Notice}");
             c.That(settings.AvoidHostileTowns == (profile != PathProfile.VanillaSafe) && settings.AvoidAcidWater == (profile != PathProfile.VanillaSafe)
                 && settings.HostileTownFactor == (profile == PathProfile.Aggressive ? 5f : 3f), what + ": VanillaSafe off, Balanced x3, Aggressive x5");
@@ -625,7 +625,7 @@ static class HazardTests
         var plan2 = SavedSettings.Plan(s2);
         p2.Upgrade(plan2.Changes);
         p2.Reconcile();
-        c.That(s2.Profile == PathProfile.Custom && s2.WaterAvoidance == 13 && s2.Acceleration == 27 && !s2.BackOffUnreachable && s2.SettingsLayout == 5,
+        c.That(s2.Profile == PathProfile.Custom && s2.WaterAvoidance == 13 && s2.Acceleration == 27 && s2.BackOffUnreachable && s2.SettingsLayout == PathfindingSettings.CurrentLayout,
             "2.0.0 Custom: Custom, its values kept");
         c.That(s2.AvoidHostileTowns && s2.HostileTownFactor == 3 && s2.AvoidAcidWater && s2.AcidWaterFactor == 3 && s2.HazardCostCap == 25
             && s2.HazardMargin == 1000 && !s2.PlayerOutpostsHostile, "2.0.0 Custom: the hazard settings at Balanced's");
@@ -634,9 +634,9 @@ static class HazardTests
         var vs = SavedSettings.FromJson(SettingsTests.Json(new() { ["SettingsLayout"] = "3", ["Profile"] = "VanillaSafe", ["TuneBodies"] = "false",
             ["WideFootprintScale"] = "1", ["Acceleration"] = "20", ["AvoidHazards"] = "false", ["HazardAvoidance"] = "6", ["BackOffUnreachable"] = "false",
             ["RecoverOffMesh"] = "false", ["LongStepsInPieces"] = "false", ["WallFloorBand"] = "false" }), "MeitouPathfinding");
-        c.That(vs.Profile == PathProfile.VanillaSafe && !vs.AvoidHostileTowns && !vs.AvoidAcidWater && vs.SettingsLayout == 5, "a 1.3.x VanillaSafe file: the layer off");
-        var current = new PathfindingSettings { SettingsLayout = 5, Profile = PathProfile.Aggressive, HostileTownFactor = 5 };
-        c.That(SavedSettings.Plan(current) == SavedSettings.Migration.None, "a layout 5 file: nothing to do");
+        c.That(vs.Profile == PathProfile.VanillaSafe && !vs.AvoidHostileTowns && !vs.AvoidAcidWater && vs.SettingsLayout == PathfindingSettings.CurrentLayout, "a 1.3.x VanillaSafe file: the layer off");
+        var current = new PathfindingSettings { SettingsLayout = PathfindingSettings.CurrentLayout, Profile = PathProfile.Aggressive, HostileTownFactor = 5 };
+        c.That(SavedSettings.Plan(current) == SavedSettings.Migration.None, "a current file: nothing to do");
 
         // The presets and the profile cycle.
         c.That(SavedSettings.HazardKeys.All(k => Ui.ProfileSync.Governed.Contains(k)), "every hazard setting is governed by the profile");

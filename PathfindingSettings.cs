@@ -25,14 +25,14 @@ public sealed class PathfindingSettings
     const string InForce = "In force";
 
     /// <summary>
-    /// The sub-group of the walker fixes' and the hazard layer's read-only counters.
+    /// The sub-group of the path fixes' and the hazard layer's read-only counters.
     /// </summary>
-    const string SoFar = "Walker fixes and hazards: so far";
+    const string SoFar = "So far";
 
     /// <summary>
-    /// The sub-group of the walker fixes (1.3.0), which act at once.
+    /// The sub-group of the path fixes (3.0.0), which act at once.
     /// </summary>
-    const string WalkerFixes = "Walker fixes (live, NPCs only)";
+    const string PathFixes = "Paths and walking (live, everyone)";
 
     /// <summary>
     /// The sub-group of the hazard layer (2.1.0), which acts at once (the host's settings, sent as the hazard-tuning command).
@@ -51,10 +51,10 @@ public sealed class PathfindingSettings
     /// The layout of the saved settings this version writes (<see cref="SettingsLayout"/>): 2 since 1.1.0, when the human footprint gave way to
     /// the wide-race scale and the water lift got its threshold; 3 since 1.3.0, when the walker fixes joined the profiles; 4 since 2.0.0, when the
     /// presets became the mod's own (the footprint scale applies to the half-hull rule, and the water value moved to a new key with a new default).
-    /// 5 since 2.1.0, when the hostile-town and acid-water settings joined the profiles. A file without it is from 1.0.0 and is carried over
-    /// (<see cref="SavedSettings.Upgrades"/>), as are layout 2, 3 and 4 files.
+    /// 5 since 2.1.0, when the hostile-town and acid-water settings joined the profiles; 6 since 3.0.0, when the path fixes did and the
+    /// walker fixes went. A file without it is from 1.0.0 and is carried over (<see cref="SavedSettings.Upgrades"/>), as is every older layout.
     /// </summary>
-    public const int CurrentLayout = 5;
+    public const int CurrentLayout = 6;
 
     /// <summary>
     /// The profile; choosing one sets the governed settings below.
@@ -193,41 +193,97 @@ public sealed class PathfindingSettings
     public float RoadPreference { get; set; } = 0.3f;
 
     /// <summary>
-    /// Whether an NPC that got no path waits longer before its next walk (1.3.0; <see cref="Engine.Walkers"/>).
+    /// A long trip is planned on a map of the ground alone, so characters far from a pier you built swam beside it (3.0.0, <see cref="Engine.PathFix.Piers"/>).
     /// </summary>
-    [Setting("Back off after unreachable answers", Hint = "An NPC whose walk found no path (a goal behind a shut gate, an island) waits "
-        + "2 s before asking again as in the base game, then 4, 8, 16, 32 and at most 60 s for each further no-path while it stays where it is. "
-        + "Repeated Provisional answers for the same walk (a search that stopped at its limit) count too, from the second on. A full path "
-        + "found, any door opened or shut, or a move ends the wait, so a gate that opens is answered at once. Player characters never "
-        + "wait. Changes NPC behaviour. Acts at once.", SubGroup = WalkerFixes, Header = true)]
-    public bool BackOffUnreachable { get; set; } = true;
+    [Setting("Far routes use your piers and bridges", Hint = "A long trip is planned on a map of the ground alone, so characters far from a pier you built swam beside it. This adds "
+        + "your walkable buildings over water (piers, bridges, modded ones too) to that map, and they take one when it is the "
+        + "better way. Acts at once.",
+        SubGroup = PathFixes, Header = true)]
+    public bool PiersOnFarRoutes { get; set; } = true;
 
     /// <summary>
-    /// Whether an NPC stuck off the navmesh at the block limit is put back on its path (1.3.0).
+    /// On stairs, ramps and piers the game can put a walker on the floor above or below its path, let it step off an edge, or hold it at a wall of another floor (3.0.0, <see cref="Engine.PathFix.Floors"/>).
     /// </summary>
-    [Setting("Recover walkers stuck off the navmesh", Hint = "An NPC whose walk is blocked so often that the game would give it up, standing on "
-        + "something with no navmesh (more than 6 above or below it), is put back on the last waypoint it passed that is on the navmesh (at most "
-        + "30 away) and asks again; on the navmesh, when it can reach the waypoint before but not its next one, it steps back to that one. At "
-        + "most once a minute per walker; never a player character. Changes NPC behaviour. Acts at once.", SubGroup = WalkerFixes)]
+    [Setting("Keep to the path's floor", Hint = "On stairs, ramps and piers the game can put a walker on the floor above or below its path, let it step off an edge, or "
+        + "hold it at a wall of another floor. This keeps it on the floor its path is on. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool KeepToPathFloor { get; set; } = true;
+
+    /// <summary>
+    /// A long route by road points can go out to one and come back the same way (3.0.0, <see cref="Engine.PathFix.Loops"/>).
+    /// </summary>
+    [Setting("No loops in long routes", Hint = "A long route by road points can go out to one and come back the same way. This leaves such a loop out where the way is "
+        + "clear. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool CutRouteLoops { get; set; } = true;
+
+    /// <summary>
+    /// A walker that cut a corner and gets nowhere at the wall goes back to the corner and round it (3.0.0, <see cref="Engine.PathFix.Corners"/>).
+    /// </summary>
+    [Setting("Free walkers rubbing at walls", Hint = "A walker that cut a corner and gets nowhere at the wall goes back to the corner and round it. One that stands beside "
+        + "the start of its path (in the water at a pier's edge) steps over onto it. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool FreeAtWalls { get; set; } = true;
+
+    /// <summary>
+    /// A walker held on a slope too steep to walk follows the ground to the nearest firm ground (3.0.0, <see cref="Engine.PathFix.Slopes"/>).
+    /// </summary>
+    [Setting("Walk down from steep ground", Hint = "A walker held on a slope too steep to walk follows the ground to the nearest firm ground. Rarely "
+        + "needed. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool DownSteepGround { get; set; } = true;
+
+    /// <summary>
+    /// A follower far behind asks for a new path only when the one it follows has moved by a share of the way left, not every 2 metres (3.0.0, <see cref="Engine.PathFix.Followers"/>).
+    /// </summary>
+    [Setting("Followers ask for paths less often", Hint = "A follower far behind asks for a new path only when the one it follows has moved by a share of the way left, not every "
+        + "2 metres. Saves the game work; the group walks as before. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool FollowersAskLess { get; set; } = true;
+
+    /// <summary>
+    /// Small kinks in a path, as on a pier whose pieces stand a little out of line, are walked straight where nothing stands between (3.0.0, <see cref="Engine.PathFix.Straight"/>).
+    /// </summary>
+    [Setting("Straighter walking", Hint = "Small kinks in a path, as on a pier whose pieces stand a little out of line, are walked straight where nothing stands "
+        + "between. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool StraighterPaths { get; set; } = true;
+
+    /// <summary>
+    /// One of your characters that others are told to follow slows down while the last of them falls more than 12 metres behind, down to a bit under that one's own speed, so a Garru keeps up (3.0.0, <see cref="Engine.PathFix.Wait"/>).
+    /// </summary>
+    [Setting("Wait for followers", Hint = "One of your characters that others are told to follow slows down while the last of them falls more than 12 metres "
+        + "behind, down to a bit under that one's own speed, so a Garru keeps up. In a fight nobody waits. Off: the leader keeps "
+        + "its own speed. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool WaitForFollowers { get; set; } = true;
+
+    /// <summary>
+    /// An NPC stuck off the walkable ground is put back on it (since 1.3.0, one of the path fixes since 3.0.0, <see cref="Engine.PathFix.Recover"/>).
+    /// </summary>
+    [Setting("Put stuck NPCs back on walkable ground", Hint = "An NPC that ended up off the walkable ground can stand there for minutes, trying again and again. When its tries "
+        + "are used up, this puts it back on the last good point of its path, at most 3 metres away. Never your own characters. Acts at once.",
+        SubGroup = PathFixes)]
     public bool RecoverOffMesh { get; set; } = true;
 
     /// <summary>
-    /// Whether a long NPC step is tested in short pieces (1.3.0).
+    /// Retired in 3.0.0 (an NPC's waits between tries; the game holds such asks itself). Hidden, so an older file still reads as written.
     /// </summary>
-    [Setting("Test long steps in pieces", Hint = "Characters far from the camera move in long steps. The game tests a step only where it ends, "
-        + "so on a steep stair a step that ends below the stair is refused and the walker stops. This walks a step longer than 5 in pieces of 3, as a walker at normal speed steps, and "
-        + "takes it when every piece stands. NPCs only. Changes NPC behaviour. Acts at once.", SubGroup = WalkerFixes)]
+    [Setting("Back off after unreachable answers (retired)", Hint = "No longer used.", SubGroup = PathFixes, VisibleWhen = nameof(Retired))]
+    public bool BackOffUnreachable { get; set; } = true;
+
+    /// <summary>
+    /// Retired in 3.0.0 (the long steps of far NPCs; the game tests them itself now). Hidden, so an older file still reads as written.
+    /// </summary>
+    [Setting("Test long steps in pieces (retired)", Hint = "No longer used.", SubGroup = PathFixes, VisibleWhen = nameof(Retired))]
     public bool LongStepsInPieces { get; set; } = true;
 
     /// <summary>
-    /// Whether the movement wall test takes walls only from an NPC's own floor (1.3.0).
+    /// Retired in 3.0.0 (it made a walker held at a wall give its walk up again and again; <see cref="KeepToPathFloor"/> does its work). Hidden,
+    /// so an older file still reads as written.
     /// </summary>
-    [Setting("Walls from the walker's own floor only", Hint = "The game's wall test takes walls up to 16 above or below a walker, so in a "
-        + "building whose floors are closer than that a wall of the floor below can hold a walker in place. This leaves out a wall whose height "
-        + "is nearer another floor than the walker's own (floors within 1.5 of its own count as its own). One floor, or floors 32 or more apart: "
-        + "unchanged. 1.3.3: also leaves out an edge where the floor goes on across it at the same height (a seam between two navmesh "
-        + "pieces that were never joined, as in some modded buildings). NPCs only. Changes NPC behaviour. Acts at once.",
-        SubGroup = WalkerFixes)]
+    [Setting("Walls from the walker's own floor only (retired)", Hint = "No longer used: see Keep to the path's floor.", SubGroup = PathFixes,
+        VisibleWhen = nameof(Retired))]
     public bool WallFloorBand { get; set; } = true;
 
     /// <summary>
@@ -298,70 +354,14 @@ public sealed class PathfindingSettings
     }
 
     /// <summary>
-    /// Whether the walker fixes' world side runs (1.3.1); read-only.
+    /// The path fixes' state and counters (3.0.0); read-only.
     /// </summary>
-    [Setting("Walker fixes so far", Hint = "Whether the walker fixes' system runs in the world, and how many of the four fixes the world uses (the "
-        + "host's switches, sent to the world; read-only). The four rows below: each fix's switch, how often it acted since the game started and "
-        + "faults caught in its code.", SubGroup = SoFar, MaxLength = 300)]
-    public string WalkersInForce
+    [Setting("Paths and walking so far", Hint = "How often each of the paths and walking fixes acted since the game started, for every walker. Off: "
+        + "its switch is off, or the host's is. Not available: it does not fit this MeitouClient or kept failing, see the log (read-only).",
+        SubGroup = SoFar, MaxLength = 400)]
+    public string PathFixesRow
     {
-        get => Shown.Walkers;
-        set { }
-    }
-
-    /// <summary>
-    /// The back-off's state and counters; read-only.
-    /// </summary>
-    [Setting("Back-off so far", Hint = "The switch as the world uses it; no-path and repeated Provisional answers that made an NPC wait, the walk "
-        + "asks held, and faults (read-only).", SubGroup = SoFar, MaxLength = 300)]
-    public string WalkerBackOffRow
-    {
-        get => Shown.BackOff;
-        set { }
-    }
-
-    /// <summary>
-    /// The back-off's follower part (1.3.2): its counters; read-only.
-    /// </summary>
-    [Setting("Back-off for followers so far", Hint = "Under the back-off switch (1.3.2): NPC followers that got no path, or the same "
-        + "Provisional answer again, and waited longer before their next path ask; asks held; runs ended early because the follower, its slot or "
-        + "its leader moved, the leader changed or a door changed (read-only).", SubGroup = SoFar, MaxLength = 300)]
-    public string WalkerFollowersRow
-    {
-        get => Shown.Followers;
-        set { }
-    }
-
-    /// <summary>
-    /// The off-mesh recovery's state and counters; read-only.
-    /// </summary>
-    [Setting("Off-mesh recovery so far", Hint = "The switch as the world uses it; walkers put back on the navmesh (from off it, or from just "
-        + "beside it: 1.3.2), path cursors stepped back, and faults (read-only).", SubGroup = SoFar, MaxLength = 300)]
-    public string WalkerRecoverRow
-    {
-        get => Shown.Recover;
-        set { }
-    }
-
-    /// <summary>
-    /// The long steps' state and counters; read-only.
-    /// </summary>
-    [Setting("Long steps so far", Hint = "The switch as the world uses it; long steps taken in pieces, and faults (read-only).", SubGroup = SoFar,
-        MaxLength = 300)]
-    public string WalkerLongStepsRow
-    {
-        get => Shown.LongSteps;
-        set { }
-    }
-
-    /// <summary>
-    /// The floor band's state and counters; read-only.
-    /// </summary>
-    [Setting("Wall floor band so far", Hint = "The switch as the world uses it; wall tests that left out a wall of another floor, walls left out "
-        + "because the floor goes on across them at the same height (seams: 1.3.3), and faults (read-only).", SubGroup = SoFar, MaxLength = 300)]
-    public string WalkerFloorBandRow
-    {
-        get => Shown.FloorBand;
+        get => Shown.PathFixes;
         set { }
     }
 
@@ -417,25 +417,8 @@ sealed class InForceTexts
     /// </summary>
     public Action? Show { get; set; }
 
-    /// <summary>
-    /// The "Walker fixes so far" text: whether the walkers system runs.
-    /// </summary>
-    public string Walkers { get; set; } = "waiting for a world";
-
-    /// <summary>The "Back-off so far" text.</summary>
-    public string BackOff { get; set; } = "waiting for a world";
-
-    /// <summary>The "Back-off for followers so far" text (1.3.2).</summary>
-    public string Followers { get; set; } = "waiting for a world";
-
-    /// <summary>The "Off-mesh recovery so far" text.</summary>
-    public string Recover { get; set; } = "waiting for a world";
-
-    /// <summary>The "Long steps so far" text.</summary>
-    public string LongSteps { get; set; } = "waiting for a world";
-
-    /// <summary>The "Wall floor band so far" text.</summary>
-    public string FloorBand { get; set; } = "waiting for a world";
+    /// <summary>The "Paths and walking so far" text (3.0.0).</summary>
+    public string PathFixes { get; set; } = "waiting for a world";
 
     /// <summary>The "Hostile towns and acid water so far" text (2.1.0).</summary>
     public string Hazards { get; set; } = "waiting for a world";

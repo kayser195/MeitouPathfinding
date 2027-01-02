@@ -12,7 +12,7 @@ if (Environment.GetEnvironmentVariable("MEITOU_PRINTS") == "1")
 }
 
 var checks = new Checks();
-foreach (var (name, run) in RuleTests.All.Concat(WaterTests.All).Concat(SettingsTests.All).Concat(DataPassTests.All).Concat(WorkshopTests.All).Concat(WalkerTests.All).Concat(WalkerChainTests.All).Concat(ChainTests.All).Concat(HazardTests.All).Concat(GateTests.All))
+foreach (var (name, run) in RuleTests.All.Concat(PathFixTests.All).Concat(WaterTests.All).Concat(SettingsTests.All).Concat(DataPassTests.All).Concat(WorkshopTests.All).Concat(ChainTests.All).Concat(HazardTests.All).Concat(GateTests.All))
 {
     checks.Begin(name);
     try

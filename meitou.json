@@ -1,7 +1,7 @@
 {
   "id": "MeitouPathfinding",
   "apiVersion": 9,
-  "version": "2.4.1",
+  "version": "3.0.0",
   "assemblies": ["MeitouPathfinding.Engine.dll", "MeitouPathfinding.dll"],
   "entry": "MeitouPathfinding.PathfindingMod",
   "gameVersion": ">=0.61.0"

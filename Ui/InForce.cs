@@ -28,48 +28,6 @@ static class InForce
     public static string Routes(RouteTuning? sent) => sent is { } tuning ? tuning.Describe() : "waiting for a world";
 
     /// <summary>
-    /// The walker fixes' five rows (1.3.1): whether the walkers system runs and what the world uses, then for each fix its switch, how often it
-    /// acted and its faults. <paramref name="wanted"/>: the settings' switches; <paramref name="sent"/>: what this host sent the world (null: none
-    /// yet); the status and counters from <see cref="Walkers"/>.
-    /// </summary>
-    public static void Walkers(InForceTexts shown, WalkerTuning wanted, WalkerTuning? sent, WalkerTuning available, WalkerStatus status,
-        WalkerCounters c)
-    {
-        var world = status.Applied;
-        shown.Walkers = SystemLine(world, sent, status, available);
-        shown.BackOff = Fix(wanted.BackOff, world?.BackOff, available.BackOff,
-            $"{N(c.BackOffs)} waits, {N(c.AsksHeld)} asks held", c.BackOffFaults, $" ({N(c.ProvisionalBackOffs)} Provisional)");
-        shown.Followers = Fix(wanted.BackOff, world?.BackOff, available.BackOff,
-            $"{N(c.FollowerWaits)} waits, {N(c.FollowerAsksHeld)} asks held, {N(c.FollowerRunsEnded)} ended", c.BackOffFaults);
-        shown.Recover = Fix(wanted.Recover, world?.Recover, available.Recover,
-            $"{N(c.Recoveries)} put back, {N(c.BesideRecoveries)} beside, {N(c.CursorBacks)} cursors back", c.RecoverFaults);
-        shown.LongSteps = Fix(wanted.LongSteps, world?.LongSteps, available.LongSteps, $"{N(c.LongSteps)} steps in pieces", c.LongStepFaults);
-        shown.FloorBand = Fix(wanted.FloorBand, world?.FloorBand, available.FloorBand, $"{N(c.FloorBands)} wall tests, {N(c.SeamDrops)} seams left out", c.FloorBandFaults);
-    }
-
-    /// <summary>The "Walker fixes so far" line: whether the walkers system runs and how many fixes the world uses.</summary>
-    static string SystemLine(WalkerTuning? world, WalkerTuning? sent, WalkerStatus status, WalkerTuning available)
-    {
-        if (status.WorldsReady == 0 || status.LastTick < 0) return "system not running yet (no world)";
-
-        string fixes = world is { } t ? $"world uses {Count(t)} of 4 fixes" : sent is null ? "waiting for the host's switches"
-            : "switches sent, not applied yet";
-        string missing = Count(available) < 4 ? $", {4 - Count(available)} off (see the log)" : "";
-        return $"system running (tick {N(status.LastTick)}); {fixes}{missing}";
-    }
-
-    /// <summary>One fix's line: its state, what it did, its faults (then <paramref name="more"/>), short enough for the row's box.</summary>
-    static string Fix(bool wanted, bool? inWorld, bool available, string acted, long faults, string more = "")
-    {
-        string state = !available ? "off: does not fit this MeitouClient, or kept failing (see the log)"
-            : inWorld == true ? "on"
-            : wanted && inWorld is null ? "on (not in world yet)"
-            : wanted ? "on (host: off)"
-            : "off";
-        return $"{state}: {acted}, {N(faults)} faults{more}";
-    }
-
-    /// <summary>
     /// The "Hostile towns and acid water so far" text (2.1.0): the layer's state and the tuning this host sent the world (null: none yet), then
     /// the NPC searches it touched, the detours, the fallback reruns, the false Unreachable answers they prevented, and faults.
     /// </summary>
@@ -93,19 +51,18 @@ static class InForce
             : state.State == LayerState.Refused ? Versions.DoesNotFit("hostile towns and acid water", "NPC paths are the game's own")
             : $"{Versions.Mod}: hostile towns and acid water off ({state.Why}). NPC paths are the game's own.";
 
-    /// <summary>The notice for walker fixes the settings want that could not be installed or kept failing (2.3.0), or null.</summary>
-    public static string? WalkerNotice(WalkerTuning wanted, WalkerTuning available)
-    {
-        var off = new List<string>();
-        if (wanted.BackOff && !available.BackOff) off.Add("back-off");
-        if (wanted.Recover && !available.Recover) off.Add("off-mesh recovery");
-        if (wanted.LongSteps && !available.LongSteps) off.Add("long steps in pieces");
-        if (wanted.FloorBand && !available.FloorBand) off.Add("wall floor band");
-        return off.Count == 0 ? null : $"{Versions.Mod}: walker fix{(off.Count > 1 ? "es" : "")} off ({string.Join(", ", off)}): "
-            + $"{(off.Count > 1 ? "they do" : "it does")} not fit MeitouClient {Gate.GameVersion} or kept failing (see the log). The rest of the mod runs on.";
-    }
+    /// <summary>The "Paths and walking so far" text (3.0.0): for each fix how often it acted, or why it does not.</summary>
+    public static string PathFixes(PathFix wanted, PathFix? world, PathFix available, Func<PathFix, long> acted) =>
+        string.Join(", ", Engine.PathFixes.Each.Select(fix => Engine.PathFixes.Name(fix) + " "
+            + ((available & fix) == 0 ? "not available" : ((world ?? wanted) & fix) == 0 ? "off" : N(acted(fix)))));
 
-    static int Count(WalkerTuning t) => (t.BackOff ? 1 : 0) + (t.Recover ? 1 : 0) + (t.LongSteps ? 1 : 0) + (t.FloorBand ? 1 : 0);
+    /// <summary>The notice for path fixes the settings want that could not be installed or kept failing (3.0.0), or null.</summary>
+    public static string? PathFixNotice(PathFix wanted, PathFix available)
+    {
+        var off = Engine.PathFixes.Each.Where(fix => (wanted & ~available & fix) != 0).Select(Engine.PathFixes.Name).ToList();
+        return off.Count == 0 ? null : $"{Versions.Mod}: off: {string.Join(", ", off)}. {(off.Count > 1 ? "They do" : "It does")} not fit MeitouClient "
+            + $"{Gate.GameVersion} or kept failing (see the log). The rest of the mod runs on.";
+    }
 
     static string N(long n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 }

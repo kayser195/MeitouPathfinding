@@ -11,10 +11,10 @@ static class Prints
     {
         string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Engine/KnownPrints.cs"));
         string text = File.ReadAllText(path);
-        Walkers.Install(new Harmony("tests.prints"), _ => { });
+        PathFixes.Install(new Harmony("tests.prints"), _ => { });
         var hazard = HazardTargets.Current.All.Select(s => (Key: s.ToString(), Print: Targets.Check(s).Fingerprint ?? "none"));
         text = Put(text, "Hazard", hazard);
-        text = Put(text, "Walkers", Walkers.LookedUp.Select(p => (p.Key, p.Value)));
+        text = Put(text, "PathFixes", PathFixes.LookedUp.Select(p => (p.Key, p.Value)));
         int at = text.IndexOf("Version = \"", StringComparison.Ordinal) + "Version = \"".Length;
         text = text[..at] + Gate.GameVersion + text[text.IndexOf('"', at)..];
         File.WriteAllText(path, text);

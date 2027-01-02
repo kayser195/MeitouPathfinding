@@ -18,8 +18,8 @@ namespace MeitouPathfinding;
 /// <item>live, a tick system (<see cref="RouteSystem"/>) for water avoidance and the player's road preference, which each path request
 /// reads from the character, sent by the host as a networked command (<see cref="RouteLink"/>);</item>
 /// <item>profiles, a key to step through them, "In force" rows and a check for data mods that tune the same race values;</item>
-/// <item>live, the walker fixes (<see cref="Walkers"/>, 1.3.0): Harmony patches on the movement code and the AI's walk request, each behind its
-/// own switch, sent by the host as a networked command (<see cref="WalkerLink"/>, <see cref="WalkerSystem"/>); they change NPC behaviour only.</item>
+/// <item>live, the path fixes (<see cref="PathFixes"/>, 3.0.0): Harmony patches on the movement code and the route search for every walker, the
+/// player's too: piers on far routes, stairs and floors, loops, corners, followers (<see cref="PathFixLink"/>, <see cref="PathFixSystem"/>).</item>
 /// <item>live, the hazard layer (<see cref="HazardLayer"/>, 2.1.0): NPC paths go round hostile placed towns and acidic deep water by a higher
 /// cost, never forbidden, sent by the host as a networked command (<see cref="HazardLink"/>, <see cref="HazardSystem"/>).</item>
 /// </list>
@@ -64,29 +64,29 @@ public sealed class PathfindingMod : IMod, IModDataPhase
         var migration = SavedSettings.Plan(settings);
         if (migration.Changes.Count == 0) profiles.Reconcile();
 
-        // The walker fixes' patches are installed for the whole session; each does nothing until the world's tuning switches it on.
-        Walkers.Install(context.Harmony, context.Log);
+        // The path fixes' patches (3.0.0), for the whole session; each does nothing until the world's switches turn it on.
+        PathFixes.Install(context.Harmony, context.Log);
 
         // The hazard layer's patches (2.1.0), for the whole session; each gives the game's value until the world's hazard
         // tuning switches the layer on. When something it needs is gone: nothing patched, a notice.
         HazardLayer.Install(context.Harmony, context.Log);
 
-        // What was read of the game's code for the two installs, and the time it took (once per process).
+        // What was read of the game's code for the installs, and the time it took (once per process).
         context.Log($"{Gate.Cost()} (MeitouClient {Gate.GameVersion}).");
 
         var worlds = new WorldCounter();
         context.RegisterCommand("route-tuning", new RouteTuningCodec(), RouteLink.Allow);
-        context.RegisterCommand("walker-tuning", new WalkerTuningCodec(), WalkerLink.Allow);
+        context.RegisterCommand("path-fixes", new PathFixCodec(), PathFixLink.Allow);
         context.RegisterCommand("hazard-tuning", new HazardTuningCodec(), HazardLink.Allow);
         context.AddSystem("routes", build => new RouteSystem(build.Data, worlds), SystemAnchor.End);
-        context.AddSystem("walkers", _ => new WalkerSystem(), SystemAnchor.End);
+        context.AddSystem("path-fixes", _ => new PathFixSystem(), SystemAnchor.End);
         context.AddSystem("hazards", build => new HazardSystem(build.Data), SystemAnchor.End);
 
         var routes = new RouteLink(settings, worlds, context.Enqueue, () => context.Tick);
-        var walkers = new WalkerLink(settings, worlds, context.Enqueue, () => context.Tick);
+        var fixes = new PathFixLink(settings, worlds, context.Enqueue, () => context.Tick);
         var hazards = new HazardLink(settings, worlds, context.Enqueue, () => context.Tick);
         var overlapping = new OverlappingMods(context.Data.Files, context.Log);
-        var host = new HostSide(settings, profiles, routes, walkers, hazards, overlapping, s_bodies, migration, context.Log);
+        var host = new HostSide(settings, profiles, routes, fixes, hazards, overlapping, s_bodies, migration, context.Log);
         settings.Shown.Show = host.Show;
         host.Refresh();
 
@@ -96,6 +96,6 @@ public sealed class PathfindingMod : IMod, IModDataPhase
             Binding.Of(Key.N).With(KeyModifiers.Ctrl | KeyModifiers.Shift));
 
         context.Log($"loaded: profile {settings.Profile}; races {settings.Shown.Races}; routes {RouteTuning.From(settings).Describe()}; "
-            + (migration.Changes.Count > 0 ? "older settings carried over at the first frame (the switches then follow)." : WalkerLink.From(settings).Describe() + "; " + HazardTuning.From(settings).Describe() + "."));
+            + (migration.Changes.Count > 0 ? "older settings carried over at the first frame (the switches then follow)." : PathFixes.Describe(PathFixLink.From(settings)) + "; " + HazardTuning.From(settings).Describe() + "."));
     }
 }

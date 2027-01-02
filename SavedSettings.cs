@@ -110,6 +110,8 @@ static class SavedSettings
     /// them. A 1.x file reads with 1.x's defaults for what it does not hold, since those keys kept their 1.x defaults.</item>
     /// <item>Layout 4 (2.0.0) to 5 (2.1.0): the hostile-town and acid-water settings (<see cref="HazardKeys"/>) take the saved profile's values
     /// (VanillaSafe: off; Balanced and Aggressive: theirs); Custom keeps every value it has and gets them at Balanced's, the defaults.</item>
+    /// <item>Layout 5 (2.1.0) to 6 (3.0.0): the path fixes (<see cref="PathFixKeys"/>) likewise; the off-mesh recovery
+    /// (1.3.0) keeps its value, and the three retired walker fixes go back to their defaults.</item>
     /// </list>
     /// </summary>
     public static Migration Plan(PathfindingSettings settings)
@@ -134,7 +136,7 @@ static class SavedSettings
         }
         if (v.SettingsLayout < 3)
         {
-            bool walkers = v.Profile != PathProfile.VanillaSafe;
+            bool walkers = v.Profile != PathProfile.VanillaSafe;   // for the comparison with the 1.x presets below
             v.BackOffUnreachable = v.RecoverOffMesh = v.LongStepsInPieces = v.WallFloorBand = walkers;
         }
 
@@ -160,6 +162,11 @@ static class SavedSettings
         // the defaults), so a VanillaSafe file stays VanillaSafe with the layer off.
         if (settings.SettingsLayout < 5)
             foreach (string key in HazardKeys) Set(v, key, ProfileSync.PresetValue(key, v.Profile));
+
+        // To layout 6 (3.0.0): the path fixes the same way; the off-mesh recovery is older and keeps its value;
+        // the other walker fixes are gone, so their switches no longer stay in the file.
+        foreach (string key in PathFixKeys.Where(k => k != nameof(PathfindingSettings.RecoverOffMesh))) Set(v, key, ProfileSync.PresetValue(key, v.Profile));
+        v.BackOffUnreachable = v.LongStepsInPieces = v.WallFloorBand = true;
         v.SettingsLayout = PathfindingSettings.CurrentLayout;
 
         var changes = Writable.Where(p => !Equals(p.GetValue(v), p.GetValue(settings))).Select(p => (p.Name, p.GetValue(v)!)).ToList();
@@ -175,6 +182,22 @@ static class SavedSettings
         nameof(PathfindingSettings.AvoidHostileTowns), nameof(PathfindingSettings.HostileTownFactor), nameof(PathfindingSettings.AvoidAcidWater),
         nameof(PathfindingSettings.AcidWaterFactor), nameof(PathfindingSettings.HazardCostCap), nameof(PathfindingSettings.HazardMargin),
         nameof(PathfindingSettings.PlayerOutpostsHostile),
+    ];
+
+    /// <summary>
+    /// The path fixes' switches, all but the last added by layout 6 (3.0.0), all governed by the profile.
+    /// </summary>
+    public static readonly string[] PathFixKeys =
+    [
+        nameof(PathfindingSettings.PiersOnFarRoutes),
+        nameof(PathfindingSettings.KeepToPathFloor),
+        nameof(PathfindingSettings.CutRouteLoops),
+        nameof(PathfindingSettings.FreeAtWalls),
+        nameof(PathfindingSettings.DownSteepGround),
+        nameof(PathfindingSettings.FollowersAskLess),
+        nameof(PathfindingSettings.StraighterPaths),
+        nameof(PathfindingSettings.WaitForFollowers),
+        nameof(PathfindingSettings.RecoverOffMesh),
     ];
 
     /// <summary>

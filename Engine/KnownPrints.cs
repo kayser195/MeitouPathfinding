@@ -1,8 +1,8 @@
 namespace MeitouPathfinding.Engine;
 
 /// <summary>
-/// The game code this version was read on: the canonical fingerprint (<see cref="Gate"/>) of each of the hazard layer's targets and of the walker
-/// fixes' look-ups. A difference turns nothing off (2.3.0): it goes into the log. Written by the tests (MEITOU_PRINTS=1; do not edit by hand).
+/// The game code this version was read on: the canonical fingerprint (<see cref="Gate"/>) of each of the hazard layer's targets and of the path
+/// fixes' patched methods. A difference turns nothing off (2.3.0): it goes into the log. Written by the tests (MEITOU_PRINTS=1; do not edit by hand).
 /// </summary>
 public static class KnownPrints
 {
@@ -28,23 +28,21 @@ public static class KnownPrints
         ["PathService.Answer(PathRequest)"] = "FBF5194D9106DC33",
     };
 
-    /// <summary>The methods the walker fixes look up (a changed one is only named in the log).</summary>
-    public static readonly IReadOnlyDictionary<string, string> Walkers = new Dictionary<string, string>
+    /// <summary>The methods the path fixes patch (a changed one is only named in the log).</summary>
+    public static readonly IReadOnlyDictionary<string, string> PathFixes = new Dictionary<string, string>
     {
-        ["AiSystem.WalkTo"] = "CA31DB7621DC2CC5",
-        ["MovementSystem.ApplyAnswers"] = "779ACF0A4D2A44B2",
-        ["MovementSystem.AskFollowPath"] = "FABC5987DDC66D69",
+        ["BuildingFootprints.Obstacles"] = "ADCFBFDE4FF7E249",
         ["MovementSystem.AsksAgainBlocked"] = "263027A5897EAA60",
-        ["MovementSystem.CanCut"] = "76EF90C6D59B4372",
-        ["MovementSystem.Followed"] = "2CB7D227B2FE131C",
-        ["MovementSystem.MoveCharacter"] = "856189C4F2D0A78B",
-        ["MovementSystem.NoPathFound"] = "E2A07C1E608C6D47",
+        ["MovementSystem.AskFollowPath"] = "FABC5987DDC66D69",
+        ["MovementSystem.CornerPassed"] = "385E295BF37420D4",
+        ["MovementSystem.Hold"] = "AE5B43BCF095AF75",
+        ["MovementSystem.OffTheWall"] = "F43BEDF70D011DAA",
+        ["MovementSystem.PathSpeed"] = "300DD9363C34E31E",
         ["MovementSystem.Place"] = "C55BD12F3FFFC623",
-        ["MovementSystem.TakePath"] = "34793C0E594C1F37",
         ["MovementSystem.ThinkFollow"] = "56346568F93033E9",
-        ["NavmeshWalkability.AddWalls"] = "EA3F229EDC06C552",
-        ["NavmeshWalkability.ClosedDoor"] = "AC86CA419048C0CC",
-        ["NavmeshWalkability.Of"] = "2FF065540772B563",
-        ["NavmeshWalkability.Slide"] = "2839C232C73477BC",
+        ["NavSystem.UpdatePlayerRoute"] = "32AA169FFBCE2EDF",
+        ["NavmeshWalkability.FindPath"] = "30251E08EC2786A5",
+        ["NavmeshWalkability.Rough"] = "E90B44F78D47CD33",
+        ["NavmeshWalkability.WalkRoadWaypoints"] = "2A762E9380740129",
     };
 }

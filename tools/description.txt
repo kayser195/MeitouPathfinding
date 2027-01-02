@@ -1,5 +1,5 @@
 [h1]Better Pathfinding Meitou[/h1]
-Characters start and stop faster, big animals take shorter detours, land races keep out of the water more, and NPCs get stuck less and walk around hostile towns and acid lakes. It works on every race, vanilla or modded.
+Characters start and stop faster, big animals take shorter detours, land races keep out of the water more, far trips use the piers and bridges you build, walkers get stuck less, and NPCs walk around hostile towns and acid lakes. It works on every race, vanilla or modded.
 
 [b]Requires MeitouClient 0.61.0 or later.[/b] It does not work on vanilla Kenshi or RE_Kenshi.
 
@@ -12,22 +12,34 @@ Characters start and stop faster, big animals take shorter detours, land races k
 [*][b]Fix for modded races:[/b] races left with placeholder values get the normal human acceleration instead of starting very slowly.
 [/list]
 
+[h2]Paths and walking (everyone, new in 3.0)[/h2]
+[i]Most of these act on your own characters too. Each one has its own switch.[/i]
+[list]
+[*][b]Piers and bridges on far trips:[/b] characters use the piers and bridges you build, modded ones too, even when they start too far away for them to be loaded. Before, they swam beside them.
+[*][b]Stairs, ramps and piers:[/b] walkers stay on the floor their path is on. They are no longer put on the floor above or below, led off an edge, or held by a wall of another floor.
+[*][b]No pointless loops:[/b] long routes no longer go out to a road point and back the same way.
+[*][b]Free at walls:[/b] a walker rubbing at a corner goes back and around it.
+[*][b]Steep slopes:[/b] a walker held on ground too steep to walk follows it down to firm ground.
+[*][b]Straighter walking:[/b] less zigzag on piers and other built paths.
+[*][b]Wait for followers:[/b] when your Garru or anyone told to follow falls behind, the one they follow slows down for them.
+[*][b]Stuck NPCs:[/b] an NPC that ends up off the walkable ground is put back on it. This one never acts on your own characters.
+[*][b]Less work for the game:[/b] followers far behind ask for new paths less often.
+[/list]
+
 [h2]Smarter NPCs[/h2]
 [i]NPCs only. These never act on your own characters. Each one has its own switch.[/i]
 [list]
 [*][b]Avoid hostile towns:[/b] NPCs walk around towns, villages, outposts, slave camps, military bases and prisons of factions hostile to them.
 [*][b]Avoid acid water:[/b] NPCs walk around deep water in acidic regions. Races immune to acid are left alone.
-[*][b]No more endless retries:[/b] an NPC that can't reach its goal waits longer between tries (2 seconds, up to 60) and tries again when a door opens. Squad followers do the same.
-[*][b]Stuck NPCs recover:[/b] NPCs standing off the walkable ground, or just beside it, are put back on their path.
-[*][b]Steep stairs:[/b] NPCs far from the camera no longer stop on steep stairs.
-[*][b]False walls ignored:[/b] walls of another floor, and seams between floor pieces (common in modded buildings), no longer block NPCs.
 [/list]
 Animals ignore the town and acid rules. Nothing is forbidden: if the only way leads through, or the trip starts or ends in that town, NPCs still go.
 
 [h2]Test results[/h2]
 [list]
 [*]Walkers passing a hostile town went from 54% of their path inside Stack to 0%, and from 63% inside The Hub to 3%. The way around can be longer.
-[*]An NPC stuck just beside the walkable ground gave up 262 times in 9 game minutes without the fix, and 0 times with it (measured on MeitouClient 0.40).
+[*]A far trip over a player-built pier went from about 20 seconds of swimming to 1 or 2.
+[*]In six test games with 2.4.1 and six with 3.0, NPCs all over the map spent about 70% less time pushing against walls or stuck on one spot, and about 75% fewer long routes had a pointless loop.
+[*]At a hive village where drones kept giving up their walks, that went from about 25 times in a few minutes to 7 or fewer.
 [/list]
 
 [h2]Profiles[/h2]
@@ -37,7 +49,7 @@ Press [b]Ctrl+Shift+N[/b] in game to switch, or change any setting yourself in M
 [tr][td]Minimum acceleration[/td][td]game's own[/td][td]24[/td][td]30[/td][/tr]
 [tr][td]Path size of wide races[/td][td]game's own[/td][td]body size[/td][td]90% of body size[/td][/tr]
 [tr][td]Minimum water avoidance[/td][td]game's own[/td][td]6[/td][td]10[/td][/tr]
-[tr][td]NPC fixes[/td][td]off[/td][td]on[/td][td]on[/td][/tr]
+[tr][td]Paths and walking[/td][td]off[/td][td]on[/td][td]on[/td][/tr]
 [tr][td]Hostile town cost[/td][td]off[/td][td]x3[/td][td]x5[/td][/tr]
 [tr][td]Acid water cost[/td][td]off[/td][td]x3[/td][td]x3[/td][/tr]
 [/table]

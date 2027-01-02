@@ -164,7 +164,7 @@ static class SettingsTests
             var layout2 = SavedSettings.FromJson(Json(new() { ["SettingsLayout"] = "2", ["Profile"] = "Custom", ["WideFootprintScale"] = "0.75",
                 ["HazardAvoidance"] = "12", ["HazardLiftBelow"] = "8" }), ModId);
             Expect(c, layout2, "1.2.2 Custom", 0.75f, 12f, 8f, 24f);
-            c.That(layout2.BackOffUnreachable && layout2.WallFloorBand, "1.2.2 Custom: walker fixes on (Balanced's)");
+            c.That(layout2.BackOffUnreachable && layout2.WallFloorBand, "1.2.2 Custom: the retired walker fixes at their defaults");
 
             // A profile whose values were changed in the file keeps them (and turns Custom when reconciled).
             var edited = new Dictionary<string, string>(File1x(3, PathProfile.Aggressive)) { ["Acceleration"] = "33" };
@@ -200,7 +200,7 @@ static class SettingsTests
                         c.That(settings.PlayerRoads && settings.RoadPreference == 0.36f, what + ": Custom's road values kept");
                     }
                     foreach (string retired in new[] { nameof(PathfindingSettings.HumanFootprint), nameof(PathfindingSettings.WideFootprintScale),
-                                 nameof(PathfindingSettings.HazardAvoidance) })
+                                 nameof(PathfindingSettings.HazardAvoidance), nameof(PathfindingSettings.WallFloorBand) })
                         c.That(group.Settings.First(s => s.Key == retired).IsDefault, $"{what}: {retired} back at its default, so the game drops it");
                     c.That(!group.Settings.First(s => s.Key == nameof(PathfindingSettings.SettingsLayout)).IsDefault, $"{what}: the layout is kept");
                     c.That(SavedSettings.Plan(settings) == SavedSettings.Migration.None, $"{what}: once carried over, nothing more to do");
@@ -257,17 +257,16 @@ static class SettingsTests
                 var log = new List<string>();
                 var worlds = new Routes.WorldCounter();
                 var host = new HostSide(settings, profiles, new Routes.RouteLink(settings, worlds, _ => { }, () => 0),
-                    new Routes.WalkerLink(settings, worlds, _ => { }, () => 0), new Routes.HazardLink(settings, worlds, _ => { }, () => 0),
+                    new Routes.PathFixLink(settings, worlds, _ => { }, () => 0), new Routes.HazardLink(settings, worlds, _ => { }, () => 0),
                     new OverlappingMods([], _ => { }), null, plan, log.Add);
                 c.That((host.PendingNotice == SavedSettings.UpdatedNotice) == notice, $"{name}: notice {(notice ? "pending" : "none")}", host.PendingNotice ?? "null");
                 host.Step(titleOpen: true);
                 c.That(log.Any(l => l.Contains("now are 2.0.0's")) == (plan.Updated is not null), $"{name}: the log line", string.Join(" | ", log));
             }
         }),
-        ("the walker fixes: live settings, governed by the profile, off in VanillaSafe", c =>
+        ("the path fixes: live settings, governed by the profile, off in VanillaSafe", c =>
         {
-            string[] keys = [nameof(PathfindingSettings.BackOffUnreachable), nameof(PathfindingSettings.RecoverOffMesh),
-                nameof(PathfindingSettings.LongStepsInPieces), nameof(PathfindingSettings.WallFloorBand)];
+            string[] keys = [.. SavedSettings.PathFixKeys];
             foreach (string key in keys)
             {
                 c.That(!PathfindingSettings.RestartOnly.Contains(key), $"{key} acts at once");
@@ -277,14 +276,6 @@ static class SettingsTests
                 c.That(Equals(ProfileSync.PresetValue(key, PathProfile.Aggressive), true), $"{key} on in Aggressive");
                 c.That(Equals(typeof(PathfindingSettings).GetProperty(key)!.GetValue(new PathfindingSettings()), true), $"{key} defaults to Balanced's");
             }
-            var t = Routes.WalkerLink.From(new PathfindingSettings { WallFloorBand = false });
-            c.That(t.BackOff && t.Recover && t.LongSteps && !t.FloorBand, "the tuning follows the settings");
-            var codec = new Routes.WalkerTuningCodec();
-            using var ms = new MemoryStream();
-            using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) codec.Write(w, new Routes.WalkerTuningCommand(t) { Tick = 7 });
-            ms.Position = 0;
-            using var r = new BinaryReader(ms);
-            c.That(codec.Read(r, 7).Tuning == t, "the command crosses the wire unchanged");
         }),
         ("the page: retired and internal settings hidden, the new ones shown", c =>
         {
@@ -292,6 +283,8 @@ static class SettingsTests
             bool Visible(string key) => group.Settings.First(s => s.Key == key).Visible;
             c.That(!Visible(nameof(PathfindingSettings.HumanFootprint)), "human footprint hidden");
             c.That(!Visible(nameof(PathfindingSettings.SettingsLayout)), "layout hidden");
+            c.That(!Visible(nameof(PathfindingSettings.WallFloorBand)), "the wall floor band hidden");
+            foreach (string key in SavedSettings.PathFixKeys) c.That(Visible(key), key + " shown");
             c.That(Visible(nameof(PathfindingSettings.HullFootprintScale)), "wide race scale shown");
             c.That(!Visible(nameof(PathfindingSettings.WideFootprintScale)), "the 1.x scale hidden");
             c.That(Visible(nameof(PathfindingSettings.WaterAvoidance)), "water avoidance shown");

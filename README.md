@@ -14,20 +14,16 @@ already fixes, it gives:
   land race under 10 to 10, the Shek's own). Water-loving races (any negative value: crabs, fishmen, raptors, turtles, leviathans) keep theirs.
 - **Road preference** (live): every profile keeps the faction's own; a separate switch and slider set the player's.
 - Profiles (VanillaSafe, Balanced, Aggressive) with **Ctrl+Shift+N**, an "In force" view, and a warning when a data mod that sets the same race values is on.
-- **Walker fixes** (1.3.0; live, each its own switch, on in Balanced and Aggressive, off in VanillaSafe; **NPCs only, never player
-  characters**): NPCs back off after repeated "no path" answers, NPCs stuck off the navmesh are put back on their path, far characters' long steps
-  are tested in pieces, and the movement wall test takes walls from the walker's own floor. **These change NPC behaviour.** See *Walker fixes*.
-  1.3.1: the back-off also covers repeated "Provisional" answers (a search that stopped at its limit), and Mod Settings shows the walker fixes
-  in *Walker fixes and hazards: so far*. 1.3.2: **followers back off too** (squad members walking behind
-  a leader they cannot reach), and NPCs stuck just beside the navmesh are put back on it. 1.3.3: **the wall test no longer counts a seam as a
-  wall** (two navmesh pieces at the same height that overlap without being joined, as in some modded buildings), under the wall floor band
-  switch.
+- **Paths and walking** (3.0.0; live, nine switches, on in Balanced and Aggressive, off in VanillaSafe; **everyone, your own characters
+  too**): far routes use your piers and bridges, walkers keep to the floor their path is on, routes leave loops out, walkers rubbing at walls get
+  free, followers ask for paths less often, small kinks are walked straight, a leader waits for its followers, and NPCs stuck off the walkable
+  ground are put back (this one NPCs only). See *Paths and walking*.
 - **Hostile towns and acid water** (2.1.0; live, on in Balanced and Aggressive, off in VanillaSafe; **NPCs only**): NPC paths go round the
   placed towns of factions hostile to them and round deep water in acidic regions, when a way round costs less than the higher cost inside
   (towns x3, Aggressive x5; acid water x3 the walker's own water cost; at most 25 per unit). Never forbidden: when the only way leads through,
   they still go. **This changes NPC behaviour.** See *Hostile towns and acid water*.
 
-It does **not** keep squads together: MeitouClient's own follower and speed-group fixes do that. Water avoidance applies to every lake alike
+Squads: only *Wait for followers* acts on them; formations and speed groups are MeitouClient's own. Water avoidance applies to every lake alike
 (the navmesh holds only water); since 2.1.0 deep water in the regions whose water the game's data marks acidic costs NPCs more on top (not acid
 ground, not acid rain, and never for races immune to acid). The hazard layer counts only the placed town sites (towns, villages, outposts,
 slave camps, military bases, prisons), not spawned camps or nests, and acts on NPCs only, never on long road trips.
@@ -74,7 +70,7 @@ Copy `bin/Release/MeitouPathfinding/` (`MeitouPathfinding.dll`, `MeitouPathfindi
 footprint, acceleration or water values (the mod warns if it finds a known one). Build: `~/.dotnet/dotnet build -c Release` (Meitou.References 0.61.0).
 
 The `.info`, `.img` and `.mod` are the Workshop item's own (item 3857516752; the `.mod` carries the author, the Workshop description and the
-header version, 18 since 2.4.1): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
+header version, 19 since 3.0.0): with them FCS updates that item instead of uploading a new one. The build copies them into the output and stops
 if the `.info` has no Workshop id, or if any text in the `.mod` header is over 8,000 bytes: FCS cannot read a header text over 8,192 bytes and
 crashes while it opens (2.1.1's first `.mod`, with an 8,254-byte description, did). The description is 4,974 bytes.
 
@@ -85,9 +81,9 @@ crashes while it opens (2.1.1's first `.mod`, with an 8,254-byte description, di
 - The live settings (water avoidance, road preference) are the host's: it sends them as a networked command; a joined player's own live settings
   do not apply.
 - **Every player needs the mod** (the game checks that code mods match).
-- **The walker fixes change how NPCs move**, so they are the host's: the host sends its four switches as a networked command
-  (`walker-tuning`, taken only from the host) and every machine that runs the world applies those; a joined player's own switches do not apply.
-  With all four off the game's own movement runs.
+- **The paths and walking fixes change how characters move**, so they are the host's: the host sends its nine switches as a networked command
+  (`path-fixes`, taken only from the host) and every machine that runs the world applies those; a joined player's own switches do not apply.
+  With all nine off the game's own movement runs.
 - **Hostile towns and acid water (2.1.0) are the host's too**: the host sends its settings as a networked command (`hazard-tuning`, taken
   only from the host), they enter the world hash while the layer is on, and every machine that runs the world uses them; a joined player's own
   settings do not apply. **Everyone needs the same version** of the mod. With both off (VanillaSafe) the world is exactly 2.0.0's (same world
@@ -118,98 +114,47 @@ guards are gone since 2.4.0.
 Why the footprint rule stops at 4.5: in MeitouClient an animal whose footprint is under 4.5 may enter buildings, and the human footprint decides
 how the navmesh labels walled ground (inside or outside a gate). So humans keep 4 (1.0.0 gave them 3.25 or 2.5) and no race is brought under 4.5.
 
-## Walker fixes
+## Paths and walking
 
-1.3.0 adds four fixes for NPCs that the lab found stuck or wasting work in a real session (MeitouPathTelemetry 0.4.1 on MeitouClient 0.40.0;
-`../PathfindingLab/results/stage2-041-report.md`, the 1.3.0 proofs in `../PathfindingLab/results/stage3-130-report.md`). Each is its own
-setting in *Walker fixes (live, NPCs only)*, acts at once, is on in Balanced and Aggressive and off in VanillaSafe, and **never acts for a
-player character** (it checks `IsPlayer` first). They are Harmony patches on MeitouClient's movement code and the AI's walk request; if a
-MeitouClient update removes something one of them needs, or its code fails 3 times, that fix alone turns off, with a notice, and the log
-says why (2.3.0). Changed code does not turn them off; the start's log line names the methods that changed. Their state (a back-off, the last recovery) lives
-per character, enters the world hash while a fix is on and is not saved: after a load every walker starts fresh.
+3.0.0. Found with MeitouPathTelemetry's recordings on MeitouClient 0.62.0 and tested in real headless games
+(`../PathfindingLab/results/client-062/results-facts.md`). Each is its own setting in *Paths and walking (live, everyone)* and acts at once, for every
+walker. They are Harmony patches on MeitouClient's movement code and route search (`Engine/PathFixes*.cs`). If an update removes something one
+of them needs, or its code fails 3 times, that fix alone turns off, with a notice. What they remember (a corner gone back to, the firm ground
+looked for) lives per character, enters the world hash while a fix is on and is not saved.
 
-**MeitouClient's own.** The game itself has two fixes like two of these: `MovementSystem.Place` tests a long step that does not stand in
-pieces of 12 (`TryStandAlong`, when a step spans more than one tick), like *long steps in pieces*; and `MoveCharacter` holds a walker that
-moved less than 1 in 5 seconds (`CheckWalkProgress`), which overlaps the back-off. This mod's fixes still run first (their hooks act before
-the game's own code). 0.49.x changed when a walker counts as past a corner (a fast one that ran past it goes on instead of turning back) and
-where a path is renewed on its far part; the 15 methods the fixes look up are the same as before, and what they do does not depend on either.
+- **Far routes use your piers and bridges** (`PiersOnFarRoutes`). The game's long-range grid holds the ground's height only, so a route planned
+  from afar swims beside a pier whose zone is not loaded. Whenever the game reads your buildings for that grid, the tops of the walkable ones
+  (BUILDING `path mode` 3, modded ones too) are read from their collision and joined into decks of 12-unit cells: at least 40 cells, 20 of them
+  over water, with a way ashore. A rough route that gets wet tries the three likeliest ways over
+  decks within 3,000 of it and takes one when that costs less. Races that do not mind water and giants (path radius over 15) are left alone.
+  MeitouClient's own bridges need nothing: roads lead over them.
+- **Keep to the path's floor** (`KeepToPathFloor`). Three rules: a walker that the game put on a floor above or below its path is set on the
+  path's own (not when its own floor leads straight on to the next point); a step that drops 10 or more beside a path that stays level follows
+  the path instead; a walker with a clear way on its own floor does not slide along the walls of another one.
+- **No loops in long routes** (`CutRouteLoops`). A road route that comes back within 60 (120 on its rough part) of one of its points goes
+  there directly, when at least 80 of walking is saved and the way is clear.
+- **Free walkers rubbing at walls** (`FreeAtWalls`). Eight steps at under 30 percent of its speed at a wall: the walker goes back to the corner it
+  cut (at most 80 away, 4 times a path) and must touch it. On the way to its path's first point, it steps over onto it, at most 30.
+- **Walk down from steep ground** (`DownSteepGround`). A walker held for good on ground too steep for the navmesh follows the ground to its path's
+  start or the nearest firm ground within 120. Rarely acts; not seen on a walker that was really stuck.
+- **Followers ask for paths less often** (`FollowersAskLess`). A follower on its way asks again only when its place moved by 15 percent of the way
+  left, not at every 20.
+- **Straighter walking** (`StraighterPaths`). Points of a path that lie within 14 beside the straight line, level with it, are left out where
+  the way is clear.
+- **Wait for followers** (`WaitForFollowers`). One of your characters that others are told to follow takes the last one's top speed when that one
+  is 120 behind, down to 40 percent under it at 500. Beyond 4,000 nobody waits; nor in a fight.
+- **Put stuck NPCs back on walkable ground** (`RecoverOffMesh`, kept from 1.3.0; NPCs only). When an NPC's blocked tries are used up and it
+  stands off the navmesh, it goes back to the last point it passed that is on it (at most 30 away), or just inside the edge it stands beside
+  (at most 5), once in 60 seconds. Without it, test games had NPCs standing off the navmesh for up to two minutes at a time.
 
-- **Back off after unreachable answers** (`BackOffUnreachable`; case 5, the Blood Spiders in Rebirth's shut yard, also on base data): after a
-  "no path" answer for an NPC, the AI's next walk request for it waits 2 s (the game's own wait), then 4, 8, 16, 32 and at most 60 s for each
-  further no-path, while it stays within 8 of where the run began. A path found, any door opened or shut, or a move of more than 8 ends the
-  run, so **a gate that opens is answered at the next think** (lab: within 0.5 s, as without the fix). NPCs idle longer where nothing can be
-  reached. Lab, 20 game minutes at the shut yard: no-paths of all NPCs there 3,285 → 1,382 (played data) and 5,187 → 714 (base data).
-  **1.3.1:** a search that stops at its limit gives a "Provisional" answer (a partial path toward the goal), which the 1.3.0 back-off ended its run
-  on, so an NPC asking again and again from the same spot (a spider at 19.44 asked about 30 times in 3 minutes, every ask at the limit) never
-  waited. Now, for the same NPC walk (the same goal), the first Provisional answer is the game's own and each further one while the NPC stays
-  within 8 of where the first came, with no door change, is a step of the run as a no-path is (2 s, 4, 8 ... 60 s before the AI's next walk
-  ask). A full path found, a door opened or shut, a move of more than 8 or another goal ends it. Same switch; NPCs only.
-  **1.3.2: followers back off too.** A squad member following its leader (task Follow) does not ask through the AI's walk request but through
-  the movement's own follow step, which asks again every 2 s after a no-path; 1.3.0 and 1.3.1 never held those asks. A real session had a UC
-  Crossbowman on an upper floor of 42.22 asking for its leader's place 240 times in 9 game minutes, every answer Unreachable. Now, after an
-  Unreachable or not-found answer for an NPC follower (or its second and further Provisional answer), the follow step's next ask waits 2 s,
-  then 4, 8 ... at most 60 s while the follower stays put. The run ends, and the follower asks again no later than the game would have, when
-  a path is found, a door opens or shuts, the follower or its leader moves more than 8, its formation place moves more than 8, or it follows
-  someone else. So **a follower still keeps up with a leader who walks somewhere reachable**: lab, the shut-in follower's no-paths in 5 game
-  minutes 148 → 25, and when its leader came within reach it asked 0.1 s later and joined it in 3.7 s (6.9 s without the fix); formation
-  walks of 64 NPC squads with 206 followers: the same arrivals (130 → 131), fewer differences than a start one tick later. Never a player
-  character, never a follower of a player. Counted apart (*Back-off for followers so far*: waits, follow asks held, runs ended).
-- **Recover walkers stuck off the navmesh** (`RecoverOffMesh`; case 3, walkers on a surface the navmesh does not cover): when an NPC's
-  blocked repaths reach the game's limit (just before it would give the walk up), at most once a game minute: if it stands more than 6 above or
-  below every navmesh layer, it is put on the last waypoint it passed that is on the navmesh (at most 30 away) and the game asks again from
-  there; on the navmesh, when it cannot reach its next waypoint but can reach the one before, it steps back to that one.
-  **1.3.2: just beside the navmesh.** The 6-above-or-below test counted a walker as on the navmesh when it stood just past the navmesh's edge
-  at its own height (the edge is within the game's tolerance of 2), so a Slave Hunter at 41.23, 1.7 beside the edge, gave up its walk 164
-  times in 9 game minutes. Now a walker with no navmesh under it but a navmesh edge within 5 across (and within 6 in height) is put 0.5 inside
-  that edge, where it stands, and the game asks again from there: same limits (at most once a game minute per walker, NPCs only). 5 is the
-  game's own edge tolerance (2) plus about one human-sized walker (4) less its held step: as far as a walker can have slid past the edge;
-  farther off is the 30-reach recovery's job. Lab, at the session's spot: give-ups in 9 game minutes 262 → 0, joining its leader in 1.5 s.
-- **Test long steps in pieces** (`LongStepsInPieces`; cases 4 and 6): characters far from the camera move in long steps (several ticks at
-  once, twice that off screen). The game tests a step only where it ends, at the walker's height, so on a steep stair a step that ends below the
-  stair is refused and the walker stops. A step longer than 5 that is refused is walked in pieces of 3 (a normal step), each from the last
-  one's height, and taken when every piece stands; so a long step climbs no steeper than a walker at normal speed may.
-- **Walls from the walker's own floor only** (`WallFloorBand`; case 2, a walker held by a wall of the floor 3.2 below): the game's wall test
-  takes navmesh walls up to 16 above or below the walker. Where another navmesh floor lies within 32 of the walker's own (the one nearest its
-  feet), walls whose height is nearer that other floor than its own are left out. One floor, or floors 32 apart: unchanged. Lab sweep (2,844
-  NPC walks): 259 moves changed, none of them leaving out a wall within 1.5 of the walker's feet and none ending where its own floor stops.
-  **1.3.3: seams are not walls.** The game reads a wall's height from the corners of the polygon that owns the edge. Where two navmesh
-  polygons at the same height overlap along an edge but share no corners (an unjoined seam, common in CATO V4 buildings), the edge counts as a
-  wall although the floor goes on just across it. A real session had an Empire Noble Guard at 42.22 (48104, 1557, -42434) standing still for 21
-  game minutes (533 given-up walks): the landing polygon's corners lie at 1565.6, its real surface there at 1557.3, and the stair polygon goes on
-  at 1557.55 across the edge. Now, in an NPC's own move with this switch on, a wall is left out when, 0.25 across it at its point nearest the
-  walker, another polygon of the same zone mesh (kept, not behind a closed door) goes on within 1.5 of the wall polygon's own surface there
-  (both read with the polygon's height grid). Same switch, no new one; NPCs only. The off-mesh recovery's step back to the previous waypoint
-  now tests that waypoint with the same wall test the walker's move uses (the band and the seam rule), so it can act on stairs where the floor
-  below gave a wall that the walker's own move never meets. Lab: the walls at the session's three seam spots are no longer counted (the game's
-  own Slide); over 944 NPC walks in five zones (two seeds), new stuck walkers and arrivals within the spread of three starts a tick or two later;
-  floor jumps (more than 4 in height in one sample) at 42.22 rose by 6-7, from walkers that now cross such a seam onto the stair below (a drop of
-  about 9 from the landing polygon's corner height) or take another stair. See `../PathfindingLab/results/stage3-133-report.md`.
+*Mod Settings > MeitouPathfinding > So far > Paths and walking so far* counts how often each acted since the game started. For telemetry,
+`MeitouPathfinding.Engine.PathFixes.Snapshot()` (public, static) gives `installed.*`, `world.*`, `*.acted` and `*.faults` for `piers`, `floors`,
+`loops`, `corners`, `slopes`, `followers`, `straight`, `wait` and `recover`.
 
-**Is it on?** *Mod Settings > MeitouPathfinding > Walker fixes and hazards: so far* (1.3.1; not folded under a switch). *Walker fixes so far*: `system running (tick N); world uses 4 of 4 fixes` when the world has them (`waiting for the host's
-switches` or `system not running yet` say why not). Then one row per fix: `on`, `off`, `on (not in world yet)`, `on (host: off)` (a joined
-player whose host switched it off) or `not on this game version`, then how often it acted and its faults: *Back-off so far* (waits, walk asks
-held, how many waits came from Provisional answers), *Back-off for followers so far* (1.3.2: waits, follow asks held, runs ended),
-*Off-mesh recovery so far* (walkers put back, put back from beside the navmesh, cursors stepped back), *Long steps so far*
-(steps taken in pieces), *Wall floor band so far* (wall tests that left out a wall of another floor, and 1.3.3: seams left out). The counters count since the game started.
-The log says `walker fixes: the world applied the host's switches at tick N: ...` each time a world takes them (after every load and new game,
-and after a change). For telemetry, `MeitouPathfinding.Engine.Walkers.Snapshot()` (public, static) gives the same numbers under stable names:
-`installed.*`, `world.*` (backoff, recover, longsteps, floorband: 1 or 0), `system.worldsReady`, `system.commandsApplied`, `system.appliedTick`,
-`system.lastTick`, `backoff.acted|provisional|asksHeld|runsEnded|faults`, `backoff.followerWaits|followerAsksHeld|followerRunsEnded` (1.3.2;
-not part of `backoff.acted`), `recover.acted|recovered|beside|cursorBacks|faults` (`recover.beside` 1.3.2, part of `recover.acted`), `longsteps.acted|faults`,
-`floorband.acted|seamDropped|faults` (`floorband.seamDropped` 1.3.3: walls the seam rule left out, counted per wall test, not part of
-`floorband.acted`) and `faults`; `Walkers.Counters` and `Walkers.Status` are the typed forms.
-
-**1.3.0 in a normal game.** The 1.3.0 fixes were on and acting in a normal game: a 1.2.2 settings file is carried over (layout 2 to 3) with
-the switches on except in VanillaSafe, the host sends them to every world once it is ready (new game, load, load from a running world), and the
-world applies them on its next tick (checked in the real MeitouClient 0.40.0, headless, for each of those starts and each profile; see
-`../PathfindingLab/results/stage3-131-report.md`). What was missing was the row: 1.3.0 kept *Walker fixes so far* in the walker group, whose
-title row is the *Back off after unreachable answers* switch, folded under it with the three other switches; and it showed only the switches,
-cut off by the box before the counters.
-
-What the lab showed (details in the stage 3 report): with all four off, path answers, every walker and the world hash equal 1.2.2's bit for
-bit (18 runs). With all four on, over 2,844 NPC walks in six towns at normal and 8x step time, arrivals 2,073 → 2,079 and stuck walkers 616 →
-615. A few walkers end differently either way, far fewer than a start one tick later changes (the world is chaotic once anything differs).
-No fix ever acted for a player character; a player's walk can still change when an NPC it meets moves differently.
+**Three of the four walker fixes of 1.3.0 are gone** (back-off, long steps in pieces, walls from the walker's own floor only). On MeitouClient
+0.62.0 the first two showed no clear gain over the game's own handling, and the third made an NPC held at a wall give its walk up again and
+again. The fourth, the off-mesh recovery, stays; its step back to the previous waypoint is now *Free walkers rubbing at walls*. Releases up to
+2.4.1 have them and their description.
 
 ## Hostile towns and acid water
 
@@ -280,10 +225,7 @@ values* are yours in every profile.
 | Only races with water avoidance under (live) | 6 | 6 | 10 |
 | Player road preference (live) | faction's | faction's | faction's |
 | Fix placeholder race values (next start) | on (not governed) | on | on |
-| Back off after unreachable answers (live) | off | on | on |
-| Recover walkers stuck off the navmesh (live) | off | on | on |
-| Test long steps in pieces (live) | off | on | on |
-| Walls from the walker's own floor only (live) | off | on | on |
+| The nine paths and walking fixes (live) | off | on | on |
 | Avoid hostile towns (live) | off | on | on |
 | Hostile town cost (live) | 3 | 3 | 5 |
 | Avoid acid water (live) | off | on | on |
@@ -299,7 +241,7 @@ values* are yours in every profile.
   the game restarts". The changes go into the navmesh cache key, so **the first start after changing them rebuilds the navmesh cache** (slow
   once).
 - **Live:** water avoidance and the player's road preference. They are per-character copies that every path request reads, so a tick system sets
-  them; the values are not saved. The four walker fixes and the hazard layer are live too (the host's settings reach the world through
+  them; the values are not saved. The paths and walking fixes and the hazard layer are live too (the host's settings reach the world through
   networked commands).
 - **Navmesh rebuild:** not needed. No value here is part of the navmesh itself.
 
@@ -326,8 +268,8 @@ lowered.
 
 ## The settings page
 
-Groups *Bodies (next start)*, *Routes (live)*, *Walker fixes (live, NPCs only)* (the four switches), *Hostile towns and acid water (live, NPCs only)* (its seven settings and its "so far" row),
-*Walker fixes and hazards: so far* (read-only counters, see *Walker fixes*) and *In force*. *In force* has two read-only rows:
+Groups *Bodies (next start)*, *Routes (live)*, *Paths and walking (live, everyone)* (nine switches), *Hostile towns and acid water (live, NPCs only)* (its seven settings and its "so far" row),
+*So far* (read-only counters) and *In force*. *In force* has two read-only rows:
 - *Races now*: what this start's data pass applied, how many footprints, accelerations and placeholder races changed, and the next start's
   tuning when the settings now differ.
 - *Routes now*: what the running world uses.
@@ -340,8 +282,7 @@ value over 4: 4 → 1, 3.25 → 0.8125, 2.5 → 0.625, the three profiles'), the
 land race under the setting), and a hidden *Settings layout* value marks the file as carried over. The values are written back on the first
 frame, so the profile stays what it was.
 
-**Settings from 1.1.0 to 1.2.2** (layout 2) get the four walker fixes as their profile has them (VanillaSafe off, Balanced, Aggressive and
-Custom on), so a VanillaSafe file stays VanillaSafe.
+**Settings from 1.1.0 to 1.2.2** (layout 2) are carried through the layouts below.
 
 **Settings from 1.x (2.0.0, layout 4).** A VanillaSafe, Balanced or Aggressive file whose values are exactly that 1.x preset takes the 2.0.0
 preset: the log says so, and Balanced and Aggressive show "profile values updated for 2.0.0" once, when a world is first entered. Custom, or a
@@ -353,7 +294,9 @@ rebuilds the navmesh cache once, as any footprint change does. Earlier files are
 Balanced and Aggressive get theirs. Custom keeps every value it has and gets the new settings at Balanced's (on, x3, cap 25, margin 1,000,
 player towns off). No notice is shown.
 
-**2.1.1** adds no setting and changes no default: the layout stays 5, and 2.1.0's files load unchanged (no migration).
+**Settings from 2.1.0 to 2.4.1 (3.0.0, layout 6).** The paths and walking switches take the saved profile's values: VanillaSafe off, the others on,
+Custom keeps its values and gets them on. The off-mesh recovery keeps its value. The three other walker fixes' switches are retired (hidden, no
+longer used) and leave the file.
 
 ## Compatibility check
 
@@ -376,31 +319,25 @@ every target's code changed too, and the notice when a target is gone; the lab's
 goal, acid water for immune and non-immune walkers, fishmen, the cap, the pre-test); the hostile rule; player characters, followers, a player
 faction and animals left alone through PathService's own answer; the nearest point after a failed search; gate and proposal searches left alone; the search's steps renamed; the limit-cut detection against the game's
 own count (and the HitLimit flag); the fallback against a made-up false Unreachable; faults; the command; the layout 5 migration;
-and a check that every installed patch of the layer runs. The walker fixes (`WalkerTests`): all four
-install on the version under test (signatures, inline size, the wall test's single `|dy| > 16` site), and off they leave the game's values;
-the settings tests cover their keys, presets, the layout 2 carry-over and the command's codec. The chain (`ChainTests`, 1.3.1): settings
-files of every start (1.2.2 files of each profile, a fresh install, 1.3.0 files) loaded into the game's own settings group, the upgrade, the
-host side's frame step, the command through its codec onto a real world told ready as a load or a new game, its walkers system's tick, and the
-tuning the fixes read; a second world; profile switches and one switch off; the rows' place, their length and the reflection names. The
-1.3.2 rules (`WalkerChainTests`): a follower whose leader is out of reach asks 50-62 times in 2 minutes off and 5-9 on; once its leader walks
-somewhere reachable it asks no later than off; a reachable leader is followed exactly as off; a player follower and a follower of a player
-are untouched; a walker 1.7 and 3.5 beside a made-up navmesh is put back (the real blocked-repath hook), 6 beside or a player is not. 1.3.3:
-two floors 0.5 apart overlapping without shared corners pass an NPC's step (the game's Slide inside the move hooks) with the band on, hold it
-with the band off, for a player and outside a move; 3 apart they hold it; the cursor-back steps back over a lower floor's edge with the band. The real
-game end to end: `../PathfindingLab/e2e/` (MeitouClient headless in a sandbox; `starts.sh`). Their behaviour is proven in the lab
-(`Lab.dll walkers spots|sweep|compare|spider`, see `../PathfindingLab/results/stage3-130-report.md`; 1.3.2's follower and beside cases: `../PathfindingLab/Lab132`, `Lab.dll walkers132 follow|formation|compare|beside`, `stage3-132-report.md`; 1.3.3's seam rule: `../PathfindingLab/LabSeam`, `stage3-133-report.md`).
+and a check that every installed patch of the layer runs. The paths and walking fixes (`PathFixTests`): they
+install on the version under test; each on a made-up navmesh, with its switch on and off; a pier read from triangles and the game's own far route over
+it; the state hash, the command and the layout 6 carry-over of each profile. The chain (`ChainTests`): settings files of every start loaded into
+the game's own settings group, the upgrade, the host side's frame step, the command through its codec onto a real world told ready as a load or
+a new game, and the fixes then in force; a second world; profile switches and one switch off.
 
 The start check (`GateTests`): hundreds of deliberate changes of the targets, every one that changes a byte seen; every game member the hooks use
-is there; the walker fixes' look-ups recognised. After testing on a new MeitouClient, `MEITOU_PRINTS=1` makes the runner write its code's
+is there. After testing on a new MeitouClient, `MEITOU_PRINTS=1` makes the runner write its code's
 fingerprints into `Engine/KnownPrints.cs`. Both mods run
 against deliberately changed game code (a method renamed, a rule changed, answers that drift) with `../PathfindingLab/AlterCheck/altered.sh`.
 
-Not tested (needs a live world): how much the walker fixes help in a played session (watch MeitouPathTelemetry's give-ups, no-paths and stuck
-walkers, and the rows), how characters actually walk, the networked command over a real `--server --listen` session, the notices on
-screen, and the navmesh cache rebuild time.
+Not tested: the networked command over a real `--server --listen` session, the notices on screen, and the walk down from steep ground on a walker
+that was really stuck.
 
 ## Changes
 
+- **3.0.0:** eight new fixes for paths and walking, for your own characters too (see *Paths and walking*): piers and bridges on far routes, the path's
+  own floor, no loops, free at walls, down from steep ground, fewer follower asks, straighter walking, and waiting for followers. Of the four
+  walker fixes of 1.3.0 only the off-mesh recovery stays, as one of them; the others are gone with their settings and rows. Settings layout 6. Needs MeitouClient 0.61.0 or later. `.mod` header version 19.
 - **2.4.1:** the off-mesh recovery works again. MeitouClient 0.60.0 gave `MovementSystem.CanCut` one more parameter (a finer test, which the game
   uses for a walker that has been blocked), so 2.4.0 did not find it and left the whole recovery out. The recovery now asks for that finer test, and
   only its step back to the previous waypoint needs `CanCut`: should it change again, putting walkers back on the navmesh goes on. Needs

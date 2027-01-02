@@ -7,8 +7,7 @@ namespace MeitouPathfinding.Tests;
 
 /// <summary>
 /// The start check (2.3.0): the canonical fingerprint tells every behaviour-changing change of a target's IL (the durable-gates report's mutation
-/// test, as a test), the link check finds a missing member, the notice says what is off and that the rest runs on, and the walker fixes'
-/// look-ups are recognised.
+/// test, as a test), the link check finds a missing member, and the notice says what is off and that the rest runs on.
 /// </summary>
 static class GateTests
 {
@@ -17,7 +16,6 @@ static class GateTests
         ("gate: every behaviour-changing IL mutation of this version's targets is seen", Mutations),
         ("gate: the link check: the hooks' members are all there, a missing one is named", LinkCheck),
         ("gate: the fingerprint is the same for one method every time, and measured once", Stable),
-        ("gate: the walker fixes' look-ups are those of the checked version, and a changed one is named", WalkerCode),
     ];
 
     /// <summary>Whether <paramref name="notice"/> says that <paramref name="what"/> does not fit this MeitouClient: both versions named, the rest runs on, short.</summary>
@@ -57,7 +55,7 @@ static class GateTests
     static void LinkCheck(Checks c)
     {
         foreach (var (type, hooks) in new (Type, string[])[] { (typeof(HazardLayer), ["SearchPrefix", "ScaleRelax"]),
-            (typeof(Walkers), ["PlacePrefix", "BlockedPrefix", "NoPathPostfix", "SlidePrefix"]) })
+            (typeof(PathFixes), ["PlacePostfix", "HoldPrefix", "RoughPostfix", "SpeedPostfix"]) })
         {
             foreach (string hook in hooks)
                 c.That(type.GetMethod(hook, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static) is not null, $"{type.Name}.{hook} is there to check");
@@ -75,19 +73,6 @@ static class GateTests
         c.That(Gate.Fingerprint([0xFE], m).StartsWith("unreadable"), "cut-off IL is unreadable, never a match");
         c.That(Gate.Cost().StartsWith("start check: ") && Gate.Cost().Contains(" ms"), "the cost is reported", Gate.Cost());
         Console.WriteLine("  " + Gate.Cost());
-    }
-
-    static void WalkerCode(Checks c)
-    {
-        Walkers.Install(new Harmony("tests.gate.walkers"), _ => { });
-        var looked = Walkers.LookedUp;
-        c.That(looked.Count == 15 && looked.Values.All(v => v.Length == 16), "15 look-ups, each fingerprinted", string.Join(", ", looked.Keys));
-        string match = Walkers.CodeMatch(looked);
-        c.That(match.StartsWith("the 15 methods they look up are as on MeitouClient "), "recognised", match);
-        var changed = new Dictionary<string, string>(looked) { ["MovementSystem.TakePath"] = "0000000000000000" };
-        string other = Walkers.CodeMatch(changed);
-        c.That(other.StartsWith("1 of the 15 methods they look up changed") && other.Contains("MovementSystem.TakePath") && other.EndsWith("the fixes run as installed"),
-            "a changed one is named, the fixes stay", other);
     }
 }
 

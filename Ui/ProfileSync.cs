@@ -14,7 +14,7 @@ sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
     /// Each governed setting and its value in VanillaSafe, Balanced and Aggressive (2.0.0, the mod's own presets: README "How the presets are
     /// derived"). Balanced: the body footprint (half hull), acceleration 24, no land race under the Greenlander's water avoidance 6. Aggressive:
     /// the body footprint x0.9, acceleration 30, none under the Shek's 10. Roads: the faction's own in every profile. 2.1.0: hostile towns x3
-    /// (Aggressive x5) and acid water x3 the water cost, cap 25, margin 1000, player towns not counted; VanillaSafe: both off.
+    /// (Aggressive x5) and acid water x3 the water cost, cap 25, margin 1000, player towns not counted; VanillaSafe: both off. 3.0.0: the path fixes, off in VanillaSafe.
     /// </summary>
     static readonly (string Key, object VanillaSafe, object Balanced, object Aggressive)[] Presets =
     [
@@ -26,10 +26,15 @@ sealed class ProfileSync(ModSettingsGroup group, PathfindingSettings settings)
         (nameof(PathfindingSettings.HazardLiftBelow), 6f, 6f, 10f),
         (nameof(PathfindingSettings.PlayerRoads), false, false, false),
         (nameof(PathfindingSettings.RoadPreference), 0.3f, 0.3f, 0.3f),
-        (nameof(PathfindingSettings.BackOffUnreachable), false, true, true),
+        (nameof(PathfindingSettings.PiersOnFarRoutes), false, true, true),
+        (nameof(PathfindingSettings.KeepToPathFloor), false, true, true),
+        (nameof(PathfindingSettings.CutRouteLoops), false, true, true),
+        (nameof(PathfindingSettings.FreeAtWalls), false, true, true),
+        (nameof(PathfindingSettings.DownSteepGround), false, true, true),
+        (nameof(PathfindingSettings.FollowersAskLess), false, true, true),
+        (nameof(PathfindingSettings.StraighterPaths), false, true, true),
+        (nameof(PathfindingSettings.WaitForFollowers), false, true, true),
         (nameof(PathfindingSettings.RecoverOffMesh), false, true, true),
-        (nameof(PathfindingSettings.LongStepsInPieces), false, true, true),
-        (nameof(PathfindingSettings.WallFloorBand), false, true, true),
         (nameof(PathfindingSettings.AvoidHostileTowns), false, true, true),
         (nameof(PathfindingSettings.HostileTownFactor), 3f, 3f, 5f),
         (nameof(PathfindingSettings.AvoidAcidWater), false, true, true),

@@ -1,0 +1,374 @@
+using System.Numerics;
+using System.Reflection;
+using HarmonyLib;
+using Meitou.Data.World;
+using Meitou.Simulation;
+using Meitou.Simulation.Movement;
+using Meitou.Simulation.Navigation;
+using MeitouPathfinding.Engine;
+using MeitouPathfinding.Routes;
+using MeitouPathfinding.Ui;
+
+namespace MeitouPathfinding.Tests;
+
+/// <summary>
+/// The path fixes (3.0.0): they install on this MeitouClient, each does its work on a made-up navmesh or pier and nothing with its switch off, and
+/// the settings, older files included, reach the world.
+/// </summary>
+static class PathFixTests
+{
+    /// <summary>Calls one of the fixes' hooks as the game does; the arguments hold what it changed.</summary>
+    static object? Hook(string name, params object?[] args) =>
+        typeof(PathFixes).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, args);
+
+    static (World World, NavmeshWalkability Nav) WorldOf(Synth s)
+    {
+        var nav = new NavmeshWalkability((_, _) => -50f);
+        typeof(NavmeshWalkability).GetMethod("SetWorld", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(nav, [NavWorld.Empty.With(s.Build())]);
+        var world = new World(new WorldSettings { Seed = 1, Threads = 1 }, nav, [new MovementSystem(new PathService(nav, true))]);
+        world.TellReady(false);
+        return (world, nav);
+    }
+
+    static (World World, NavmeshWalkability Nav, Synth S) Made(PathFix on, Action<Synth> floors)
+    {
+        PathFixes.Install(new Harmony("tests.pathfixes"), _ => { });
+        var s = new Synth(new ZoneCoordinate(3, 3));
+        floors(s);
+        var (world, nav) = WorldOf(s);
+        PathFixes.SetTuning(world, on);
+        return (world, nav, s);
+    }
+
+    /// <summary>The position after the game's Place with the hook, for a walker on <paramref name="path"/> that stood at <paramref name="was"/>.</summary>
+    static (Vector3 At, int Cursor) Place(World world, Vector3 was, Vector3 now, int cursor, params Vector3[] path)
+    {
+        var cold = new CharacterCold { Name = "walker", Path = path, PathStart = path[0], PathExact = int.MaxValue };
+        var p = new CharacterHot { Position = was, Alive = true, PathCursor = cursor, Flags = (ushort)MoveFlags.HasPath };
+        object?[] args = [world, p, p with { Position = now }, cold];
+        Hook("PlacePostfix", args);
+        var n = (CharacterHot)args[2]!;
+        return (n.Position, n.PathCursor);
+    }
+
+    public static readonly (string Name, Action<Checks> Run)[] All =
+    [
+        ("path fixes: install on this version", c =>
+        {
+            var log = new List<string>();
+            var available = PathFixes.Install(new Harmony("tests.pathfixes"), log.Add);
+            c.That(available == PathFix.All, "every fix installed", PathFixes.Missing);
+            c.That(PathFixes.Missing is null, "nothing left out", PathFixes.Missing);
+            c.That(PathFixes.Install(new Harmony("tests.pathfixes.again"), log.Add) == available && log.Count == 1, "installed once per process");
+            Console.WriteLine("  " + log[0]);
+            c.That(log[0].Contains("methods are as on MeitouClient "), "the code they patch is a checked version's", log[0]);
+            c.That(PathFixes.Snapshot().Count == 36 && PathFixes.Snapshot()["installed.piers"] == 1, "the snapshot for telemetry");
+        }),
+        ("path fixes: one that keeps failing turns off alone, with a notice", c =>
+        {
+            var before = PathFixes.Available;
+            c.That(InForce.PathFixNotice(PathFix.All, before) is null, "no notice while every fix is there");
+            for (int i = 0; i < PathFixes.FaultLimit; i++) PathFixes.FaultForTests(PathFix.Loops, new InvalidOperationException("made up"));
+            c.That(PathFixes.Available == (before & ~PathFix.Loops), "that fix off, the others on", PathFixes.Available.ToString());
+            string? notice = InForce.PathFixNotice(PathFix.All, PathFixes.Available);
+            c.That(notice?.Contains("off: no loops. It does not fit") == true, "the notice", notice);
+            c.That(InForce.PathFixNotice(PathFix.All & ~PathFix.Loops, PathFixes.Available) is null, "none for a fix the settings have off");
+            PathFixes.RestoreForTests(before);
+        }),
+        ("path fixes: a walker put on the floor above its path is set on the path's own", c =>
+        {
+            var (world, _, s) = Made(PathFix.Floors, s =>
+            {
+                s.Rect(300, 300, 400, 400, 0);
+                s.Rect(340, 300, 370, 400, 20);
+            });
+            using var _ = world;
+            Vector3 At(float x, float y) => new(s.Ox + x, y, s.Oz + 350);
+            long acted = PathFixes.Acted(PathFix.Floors);
+            var up = Place(world, At(349, 0), At(350, 20), 1, At(310, 0), At(390, 0));
+            c.That(up.At == At(350, 0) && PathFixes.Acted(PathFix.Floors) == acted + 1, "set down again, and counted", up.ToString());
+            c.That(Place(world, At(349, 0), At(350, 0), 1, At(310, 0), At(390, 0)).At == At(350, 0), "on its path's floor: left alone");
+            c.That(Place(world, At(349, 20), At(350, 20), 1, At(342, 20), At(368, 20)).At == At(350, 20), "its path leads over the upper floor: left there");
+            PathFixes.SetTuning(world, PathFix.All & ~PathFix.Floors);
+            c.That(Place(world, At(349, 0), At(350, 20), 1, At(310, 0), At(390, 0)).At == At(350, 20), "the switch off: the game's own step");
+        }),
+        ("path fixes: a step off a ledge beside a level path stays on the path", c =>
+        {
+            var (world, _, s) = Made(PathFix.Floors, s =>
+            {
+                s.Rect(300, 340, 400, 360, 0);
+                s.Rect(300, 360, 400, 400, -20);
+            });
+            using var _ = world;
+            Vector3 At(float x, float y, float z) => new(s.Ox + x, y, s.Oz + z);
+            var kept = Place(world, At(350, 0, 359), At(350.5f, -20, 361), 1, At(310, 0, 350), At(390, 0, 350));
+            c.That(MathF.Abs(kept.At.Y) < 1 && kept.At.Z < s.Oz + 359 && kept.At.X > s.Ox + 350, "it goes on along its path, back from the edge", kept.ToString());
+            var down = Place(world, At(350, 0, 359), At(350.5f, -20, 361), 1, At(350, 0, 350), At(350, -20, 390));
+            c.That(down.At.Y < -19, "its path leads down there: it goes", down.ToString());
+        }),
+        ("path fixes: a walker rubbing at a wall goes back to the corner and touches it", c =>
+        {
+            var (world, nav, s) = Made(PathFix.Corners, s => s.Rect(300, 300, 400, 400, 0));
+            using var _ = world;
+            Vector3 At(float x, float z) => new(s.Ox + x, 0, s.Oz + z);
+            var cold = new CharacterCold { Name = "walker", Path = [At(350, 350), At(390, 390)], PathStart = At(310, 350), PathExact = int.MaxValue };
+            var hot = new CharacterHot { Position = At(345, 356), MaxSpeed = 90, Alive = true, PathCursor = 1, Flags = (ushort)MoveFlags.HasPath };
+            CharacterHot Turn()
+            {
+                object?[] args = [world, hot, cold];
+                Hook("HoldPostfix", args);
+                return (CharacterHot)args[1]!;
+            }
+            void Rub() => Hook("WallPostfix", nav, hot.Position, hot, cold, Vector2.Zero, 1 / 30f, false);
+            for (int i = 0; i < 7; i++) Rub();
+            c.That(Turn().PathCursor == 1, "seven steps: not yet");
+            Rub();
+            hot = Turn();
+            c.That(hot.PathCursor == 0, "eight steps that got nowhere: back to the corner before", hot.PathCursor.ToString());
+            bool Passed(float distance)
+            {
+                object?[] args = [nav, hot, cold, distance, true];
+                Hook("CornerPostfix", args);
+                return (bool)args[4]!;
+            }
+            c.That(!Passed(6), "the corner is not passed from afar");
+            c.That(Passed(1), "but once touched");
+        }),
+        ("path fixes: an NPC stuck off the walkable ground is put back on it, once a minute", c =>
+        {
+            var (world, _, s) = Made(PathFix.Recover, s => s.Rect(300, 300, 400, 400, 0));
+            using var _ = world;
+            Vector3 At(float x, float z, float y = 0) => new(s.Ox + x, y, s.Oz + z);
+            (Vector3 At, int Blocked) Blocked(CharacterCold cold, Vector3 at, int tries)
+            {
+                cold.BlockedRepaths = (byte)tries;
+                object?[] args = [world, new CharacterHot { Position = at, Alive = true, PathCursor = 1, Flags = (ushort)MoveFlags.HasPath }, cold];
+                Hook("BlockedPrefix", args);
+                return (((CharacterHot)args[1]!).Position, cold.BlockedRepaths);
+            }
+            CharacterCold Npc(bool player = false) => new() { Name = "npc", IsPlayer = player, Path = [At(395, 350), At(390, 390)], PathStart = At(310, 350), PathExact = int.MaxValue };
+            var stuck = At(412, 350);
+            var npc = Npc();
+            c.That(Blocked(npc, stuck, 2).At == stuck, "tries left: the game's own");
+            var back = Blocked(npc, stuck, 3);
+            c.That(back.At == At(395, 350) && back.Blocked == 0, "tries used up: on the last point it passed, its tries given back", back.ToString());
+            c.That(Blocked(npc, stuck, 3).At == stuck, "not twice within a minute");
+            c.That(Blocked(Npc(player: true), stuck, 3).At == stuck, "never the player's");
+            c.That(Blocked(Npc(), At(350, 350), 3).At == At(350, 350), "one on the ground stays");
+            var beside = Blocked(Npc(), At(403, 380), 3).At;
+            c.That(beside.X < s.Ox + 400 && beside.X > s.Ox + 398 || beside == At(395, 350), "one just beside it is back on it", beside.ToString());
+            PathFixes.SetTuning(world, PathFix.All & ~PathFix.Recover);
+            c.That(Blocked(Npc(), stuck, 3).At == stuck, "the switch off: the game's own");
+        }),
+        ("path fixes: a walker beside the start of its path steps over onto it, not into a hillside", c =>
+        {
+            var (world, nav, s) = Made(PathFix.Corners, s => s.Rect(300, 300, 400, 400, 0));
+            using var _ = world;
+            Vector3 At(float x) => new(s.Ox + x, 0, s.Oz + 350);
+            Vector2 Over(PathFix on)
+            {
+                PathFixes.SetTuning(world, on);
+                var cold = new CharacterCold { Name = "walker", Path = [At(310), At(390)], PathStart = At(310), PathExact = int.MaxValue };
+                var hot = new CharacterHot { Position = At(290), MaxSpeed = 90, Alive = true, Flags = (ushort)MoveFlags.HasPath };
+                object?[] args = [nav, At(290), hot, cold, Vector2.Zero, 1 / 30f, false];
+                for (int i = 0; i < 9; i++) (args[4], args[6]) = (Vector2.Zero, Hook("WallPostfix", args) is var _ && args[6] is true);
+                (args[4], args[6]) = (Vector2.Zero, false);
+                Hook("WallPostfix", args);
+                return (Vector2)args[4]!;
+            }
+            var step = Over(PathFix.Corners);
+            c.That(step.X > 1 && step.Y == 0, "toward the path's first point", step.ToString());
+            c.That(Over(PathFix.None) == Vector2.Zero, "the switch off: held as by the game");
+        }),
+        ("path fixes: a route's loop is left out", c =>
+        {
+            var (world, nav, s) = Made(PathFix.Loops, s => s.Rect(0, 0, 800, 800, 0));
+            using var _ = world;
+            Vector3 At(float x, float z) => new(s.Ox + x, 0, s.Oz + z);
+            PathResult Cut(PathFix on, params Vector3[] points)
+            {
+                PathFixes.SetTuning(world, on);
+                object?[] args = [nav, new PathResult(points)];
+                Hook("RoadPostfix", args);
+                return (PathResult)args[1]!;
+            }
+            Vector3[] spur = [At(100, 100), At(200, 100), At(200, 400), At(210, 400), At(210, 100), At(400, 100)];
+            var cut = Cut(PathFix.Loops, spur);
+            c.That(cut.Points.All(p => p.Z < s.Oz + 110) && cut.Points[0] == spur[0] && cut.Points[^1] == spur[^1], "out and back again: gone",
+                string.Join(" ", cut.Points.Select(p => $"{p.X - s.Ox:0},{p.Z - s.Oz:0}")));
+            c.That(Cut(PathFix.Loops, At(100, 100), At(200, 100), At(200, 400), At(400, 400)).Points.Count == 4, "a route without one stays");
+            c.That(Cut(PathFix.None, spur).Points.Count == spur.Length, "the switch off: the game's route");
+        }),
+        ("path fixes: small kinks are walked straight", c =>
+        {
+            var (world, nav, s) = Made(PathFix.Straight, s => s.Rect(0, 0, 800, 800, 0));
+            using var _ = world;
+            Vector3 At(float x, float z) => new(s.Ox + x, 0, s.Oz + z);
+            PathResult Go(params Vector3[] points)
+            {
+                object?[] args = [nav, new PathResult(points)];
+                Hook("FindPathPostfix", args);
+                return (PathResult)args[1]!;
+            }
+            var straight = Go(At(100, 100), At(200, 108), At(300, 95), At(400, 106), At(500, 100));
+            c.That(straight.Points.Count == 2, "a pier's zigzag: one line", straight.Points.Count.ToString());
+            c.That(Go(At(100, 100), At(200, 150), At(300, 100)).Points.Count == 3, "a real corner stays");
+            PathFixes.SetTuning(world, PathFix.None);
+            c.That(Go(At(100, 100), At(200, 108), At(300, 95)).Points.Count == 3, "the switch off: the game's path");
+        }),
+        ("path fixes: a follower far behind asks less often", c =>
+        {
+            var (world, _, _) = Made(PathFix.Followers, s => s.Rect(0, 0, 800, 800, 0));
+            using var _ = world;
+            bool Asks(bool busy, float moved, float away)
+            {
+                Hook("ThinkFollowPrefix", world);
+                return (bool)Hook("AskFollowPrefix", new CharacterHot { Goal = new(0, 0) }, busy, new Vector2(moved, 0), away)!;
+            }
+            c.That(!Asks(true, 30, 1000), "its place moved 30 with 1000 to go: not yet");
+            c.That(Asks(true, 200, 1000), "moved 200: yes");
+            c.That(Asks(true, 30, 100), "near its place: as the game");
+            c.That(Asks(false, 30, 1000), "not on its way: as the game");
+            PathFixes.SetTuning(world, PathFix.None);
+            c.That(Asks(true, 30, 1000), "the switch off: as the game");
+        }),
+        ("path fixes: the leader waits for the last of its followers", c =>
+        {
+            c.Equal(100, PathFixes.Eased(100, 100, 50), "a follower close behind: its own speed");
+            c.Equal(50, PathFixes.Eased(100, 120, 50), "12 m behind: that one's speed");
+            c.Equal(30, PathFixes.Eased(100, 600, 50), "far behind: 40 percent slower");
+            c.Equal(40, PathFixes.Eased(40, 200, 50), "never faster");
+            c.Equal(100, PathFixes.Eased(100, 5000, 50), "lost: not waited for");
+
+            var (world, _, s) = Made(PathFix.Wait, s => s.Rect(0, 0, 800, 800, 0));
+            using var _ = world;
+            CharacterId Put(float x, float speed, CharacterId follows, bool player = true) => world.Characters.Spawn(
+                new CharacterHot { Position = new(s.Ox + x, 0, s.Oz + 100), MaxSpeed = speed, Alive = true },
+                new CharacterCold { Name = "walker", IsPlayer = player, FollowOrder = follows }, world.Tick);
+            var leader = Put(700, 100, CharacterId.None);
+            Put(600, 90, leader);
+            Put(100, 50, leader);
+            var npc = Put(500, 100, CharacterId.None, player: false);
+            world.RunTick();
+            float Speed(CharacterId who)
+            {
+                object?[] args = [world, who.Slot, world.Characters.Cold(who.Slot), 100f];
+                Hook("SpeedPostfix", args);
+                return (float)args[3]!;
+            }
+            c.That(Speed(leader) is > 29 and < 51, "in the world: slowed by the one 60 m back", Speed(leader).ToString());
+            c.Equal(100, Speed(npc), "never an NPC");
+            PathFixes.SetTuning(world, PathFix.All & ~PathFix.Wait);
+            c.Equal(100, Speed(leader), "the switch off: its own speed");
+        }),
+        ("path fixes: a far route takes a pier that is not loaded", Pier),
+        ("path fixes: what they remember enters the state hash only while one is on", c =>
+        {
+            var (world, _, _) = Made(PathFix.None, s => s.Rect(0, 0, 800, 800, 0));
+            using var _ = world;
+            ulong Of()
+            {
+                var hasher = new StateHasher();
+                PathFixes.Hash(world, ref hasher);
+                return Convert.ToUInt64(hasher.Value);
+            }
+            ulong off = Of();
+            c.That(off == Convert.ToUInt64(new StateHasher().Value), "off: nothing added");
+            PathFixes.SetTuning(world, PathFix.Wait);
+            c.That(Of() != off, "on: the switches");
+        }),
+        ("path fixes: the switches cross the wire, the host's only", c =>
+        {
+            var settings = new PathfindingSettings { WaitForFollowers = false };
+            c.That(PathFixLink.From(settings) == (PathFix.All & ~PathFix.Wait), "every switch on but one", PathFixLink.From(settings).ToString());
+            foreach (string key in SavedSettings.PathFixKeys)
+            {
+                var one = new PathfindingSettings();
+                typeof(PathfindingSettings).GetProperty(key)!.SetValue(one, false);
+                c.That(BitOperations.PopCount((uint)PathFixLink.From(one)) == 8, key + " is one fix's switch");
+            }
+            var codec = new PathFixCodec();
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) codec.Write(w, new PathFixCommand(PathFix.Wait | PathFix.Piers) { Tick = 7 });
+            ms.Position = 0;
+            using var r = new BinaryReader(ms);
+            c.That(codec.Read(r, 7) is { Fixes: PathFix.Wait | PathFix.Piers, Tick: 7 }, "unchanged");
+            c.That(!PathFixLink.Allow(null!, new PathFixCommand(PathFix.All) { Seat = 1, Tick = 0 }) && PathFixLink.Allow(null!, new PathFixCommand(PathFix.All) { Tick = 0 }), "the host's only");
+        }),
+        ("path fixes: a 2.4.1 file gets them by its profile", c =>
+        {
+            foreach (var profile in new[] { PathProfile.VanillaSafe, PathProfile.Balanced, PathProfile.Aggressive })
+            {
+                var old = new Dictionary<string, string> { ["SettingsLayout"] = "5", ["Profile"] = profile.ToString() };
+                var defaults = new PathfindingSettings();
+                foreach (string key in ProfileSync.Governed.Except(SavedSettings.PathFixKeys).Append(nameof(PathfindingSettings.RecoverOffMesh)).Append(nameof(PathfindingSettings.WallFloorBand)))
+                {
+                    object value = key == nameof(PathfindingSettings.WallFloorBand) ? profile != PathProfile.VanillaSafe : ProfileSync.PresetValue(key, profile);
+                    if (!Equals(value, typeof(PathfindingSettings).GetProperty(key)!.GetValue(defaults))) old[key] = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!;
+                }
+                var (group, settings, refused) = SettingsTests.Game(old);
+                var profiles = new ProfileSync(group, settings);
+                var plan = SavedSettings.Plan(settings);
+                profiles.Upgrade(plan.Changes);
+                profiles.Reconcile();
+                c.That(refused.Count == 0 && settings.Profile == profile, $"{profile}: still {profile}", settings.Profile.ToString());
+                c.That(PathFixLink.From(settings) == (profile == PathProfile.VanillaSafe ? PathFix.None : PathFix.All), $"{profile}: its fixes", PathFixLink.From(settings).ToString());
+                c.That(!plan.Notice && SavedSettings.Plan(settings) == SavedSettings.Migration.None, $"{profile}: once, no notice");
+            }
+            var custom = SavedSettings.FromJson(SettingsTests.Json(new() { ["SettingsLayout"] = "5", ["Profile"] = "Custom", ["Acceleration"] = "27",
+                ["WallFloorBand"] = "false" }), "MeitouPathfinding");
+            c.That(custom.Profile == PathProfile.Custom && custom.Acceleration == 27 && PathFixLink.From(custom) == PathFix.All && custom.WallFloorBand,
+                "Custom: its values kept, the fixes on");
+            var without = SavedSettings.FromJson(SettingsTests.Json(new() { ["SettingsLayout"] = "5", ["Profile"] = "Custom", ["RecoverOffMesh"] = "false" }), "MeitouPathfinding");
+            c.That(PathFixLink.From(without) == (PathFix.All & ~PathFix.Recover), "Custom with the recovery off: it stays off", PathFixLink.From(without).ToString());
+        }),
+    ];
+
+    static void Pier(Checks c)
+    {
+        // Water from x = 0 to 2000 all along z; a pier 48 wide from shore to shore at z = 0, its west end a ramp up from the beach.
+        static float Ground(double x, double z) => x is > 0 and < 2000 ? 40 : 104;
+        static Vector3[] Slab(float x0, float y0, float x1, float y1) =>
+            [new(x0, y0, -24), new(x1, y1, -24), new(x1, y1, 24), new(x0, y0, -24), new(x1, y1, 24), new(x0, y0, 24)];
+        var tops = new Dictionary<(int X, int Z), float>();
+        PathFixes.AddTops(tops, [.. Slab(-60, 104, 0, 112), .. Slab(0, 112, 1000, 112)], Quaternion.Identity, Vector3.Zero);
+        PathFixes.AddTops(tops, [.. Slab(-500, 0, 560, 0)], Quaternion.Identity, new(1500, 112, 0));
+        var decks = PathFixes.Join(tops, Ground);
+        c.That(decks.Length == 1 && decks[0].Ends.Count == 2, "three pieces: one deck with a way off at both ends", $"{decks.Length}: {string.Join(",", decks.Select(d => d.Ends.Count))}");
+        c.That(PathFixes.Join(tops, (_, _) => 110).Length == 0, "on dry ground it is no deck");
+
+        var all = new PathFixes.Decks(decks, Ground);
+        Vector3 west = new(-1500, 104, 900), east = new(3500, 104, 900);
+        List<Vector3> Straight(Vector3 a, Vector3 b) => [a, b];
+        var over = PathFixes.OverDecks(all, west, east, 7, [west, east], Straight);
+        c.That(over is not null && over[0] == west && over[^1] == east && over.Count(p => p.X is > 0 and < 2000 && MathF.Abs(p.Z) < 24 && p.Y == 112) >= 10,
+            "the far route goes over it", over is null ? "null" : string.Join(" ", over.Select(p => $"{p.X:0},{p.Y:0},{p.Z:0}")));
+        c.That(PathFixes.OverDecks(all, west, west with { Z = -3000 }, 7, [west, west with { Z = -3000 }], Straight) is null, "a dry route stays");
+        c.That(PathFixes.OverDecks(all, west with { Z = 20000 }, east with { Z = 20000 }, 7, [west with { Z = 20000 }, east with { Z = 20000 }], Straight) is null, "too far off: not tried");
+        Vector3 on = new(1000, 112, 0);
+        c.That(PathFixes.OverDecks(all, on, west, 7, [on, west], Straight) is { } off && off.Skip(1).SkipLast(1).All(p => MathF.Abs(p.Z) < 24), "from on the pier: along it to the shore");
+
+        // Through the game's own far route: a navmesh with nothing loaded, and this pier.
+        PathFixes.Install(new Harmony("tests.pathfixes"), _ => { });
+        var nav = new NavmeshWalkability((x, z) => Ground(x, z));
+        using var world = new World(new WorldSettings { Seed = 1, Threads = 1 }, nav, [new MovementSystem(new PathService(nav, true))]);
+        PathFixes.DecksForTests.AddOrUpdate(nav, all);
+        PathFixes.SetTuning(world, PathFix.Piers);
+        float Wet(PathResult r)
+        {
+            float sum = 0;
+            for (int i = 1; i < r.Points.Count; i++)
+                for (float k = 0.01f; k < 1; k += 0.02f)
+                    if (Vector3.Lerp(r.Points[i - 1], r.Points[i], k) is var p && p.X is > 0 and < 2000 && MathF.Abs(p.Z) > 30) sum += Vector3.Distance(r.Points[i - 1], r.Points[i]) / 50;
+            return sum;
+        }
+        long acted = PathFixes.Acted(PathFix.Piers);
+        var with = nav.FindPath(west, east);
+        c.That(with.Found && Wet(with) < 100 && PathFixes.Acted(PathFix.Piers) > acted, "the game's far route takes the pier", $"{Wet(with):0} wet, {with.Points.Count} points");
+        PathFixes.SetTuning(world, PathFix.None);
+        var without = nav.FindPath(west, east);
+        c.That(without.Found && Wet(without) > 1500, "the switch off: it swims", $"{Wet(without):0} wet");
+        c.That(PathFixes.Faults(PathFix.Piers) == 0, "no faults");
+        c.That(PathFixes.LookedUp.ContainsKey("NavSystem.UpdatePlayerRoute"), "the game's own reading of the player's buildings is hooked");
+    }
+}

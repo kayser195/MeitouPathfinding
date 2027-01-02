@@ -8,10 +8,9 @@ using MeitouPathfinding.Ui;
 namespace MeitouPathfinding.Tests;
 
 /// <summary>
-/// The walker fixes' chain in one process (1.3.1): a settings file's values loaded into the game's own settings group, the mod's upgrade of an
-/// older layout, the profiles, the host side's frame step with the real walker link, the command written and read back by its codec as the network
-/// does, queued on a real world whose walkers system is told ready (a load or a new game) and runs a tick, and the tuning the fixes then read for
-/// that world. The game's own frame loop and loading are run end to end by PathfindingLab/e2e (the real MeitouClient, headless).
+/// The path fixes' chain in one process: a settings file's values loaded into the game's own settings group, the mod's upgrade of an older layout,
+/// the profiles, the host side's frame step with the real link, the command written and read back by its codec as the network does, queued on a
+/// real world whose path-fix system is told ready (a load or a new game) and runs a tick, and the fixes then in force in that world.
 /// </summary>
 static class ChainTests
 {
@@ -29,7 +28,7 @@ static class ChainTests
         ("fresh install", new(), true),
         ("1.3.0 Aggressive file", new() { ["SettingsLayout"] = "3", ["Profile"] = "Aggressive", ["Acceleration"] = "30", ["HazardAvoidance"] = "30",
             ["PlayerRoads"] = "true", ["RoadPreference"] = "0.36", ["WideFootprintScale"] = "0.625", ["HazardLiftBelow"] = "30" }, true),
-        ("1.3.0 file, back-off switched off by the player", new() { ["SettingsLayout"] = "3", ["Profile"] = "Custom", ["BackOffUnreachable"] = "false" },
+        ("1.3.0 file, its back-off switched off by the player", new() { ["SettingsLayout"] = "3", ["Profile"] = "Custom", ["BackOffUnreachable"] = "false" },
             true),
     ];
 
@@ -39,7 +38,7 @@ static class ChainTests
         public readonly PathfindingSettings Settings = new();
         public readonly ModSettingsGroup Group;
         public readonly ProfileSync Profiles;
-        public readonly WalkerLink Walkers;
+        public readonly PathFixLink Fixes;
         public readonly HazardLink Hazards;
         public readonly HostSide Host;
         public readonly WorldCounter Worlds = new();
@@ -56,18 +55,18 @@ static class ChainTests
             var migration = SavedSettings.Plan(Settings);
             if (migration.Changes.Count == 0) Profiles.Reconcile();
             var routes = new RouteLink(Settings, Worlds, Sent.Add, () => Tick);
-            Walkers = new WalkerLink(Settings, Worlds, Sent.Add, () => Tick);
+            Fixes = new PathFixLink(Settings, Worlds, Sent.Add, () => Tick);
             Hazards = new HazardLink(Settings, Worlds, Sent.Add, () => Tick);
-            Host = new HostSide(Settings, Profiles, routes, Walkers, Hazards, new OverlappingMods([], _ => { }), null, migration, _ => { });
+            Host = new HostSide(Settings, Profiles, routes, Fixes, Hazards, new OverlappingMods([], _ => { }), null, migration, _ => { });
             Host.Refresh();
             Group.Changed += Host.Changed;   // as Initialize wires it: a changed profile applies its preset
         }
     }
 
-    /// <summary>A world with the walkers system only (open ground), told ready as a load or a new game tells it.</summary>
+    /// <summary>A world with the path-fix system only (open ground), told ready as a load or a new game tells it.</summary>
     static World NewWorld(Mod mod, bool fromSave)
     {
-        var world = new World(new WorldSettings { Seed = 1, Threads = 1 }, new OpenGroundWalkability((_, _) => 0f), [new WalkerSystem()]);
+        var world = new World(new WorldSettings { Seed = 1, Threads = 1 }, new OpenGroundWalkability((_, _) => 0f), [new PathFixSystem()]);
         world.TellReady(fromSave);
         mod.Worlds.Next();   // the routes system's Ready does this in the game
         return world;
@@ -78,8 +77,8 @@ static class ChainTests
     {
         mod.Tick = world.Tick;
         mod.Host.Step(titleOpen: false);
-        var codec = new WalkerTuningCodec();
-        foreach (var command in mod.Sent.OfType<WalkerTuningCommand>())
+        var codec = new PathFixCodec();
+        foreach (var command in mod.Sent.OfType<PathFixCommand>())
         {
             using var bytes = new MemoryStream();
             using (var w = new BinaryWriter(bytes, System.Text.Encoding.UTF8, leaveOpen: true)) codec.Write(w, command);
@@ -91,7 +90,7 @@ static class ChainTests
         world.RunTick();
     }
 
-    static WalkerTuning AllFixes(bool on) => new(on, on, on, on);
+    static PathFix AllFixes(bool on) => on ? PathFix.All : PathFix.None;
 
     public static readonly (string Name, Action<Checks> Run)[] All =
     [
@@ -100,24 +99,18 @@ static class ChainTests
             foreach (var (name, saved, on) in Starts)
             {
                 var mod = new Mod(saved);
-                var expected = name.Contains("switched off") ? new WalkerTuning(false, true, true, true) : AllFixes(on);
+                var expected = AllFixes(on);
                 foreach (bool fromSave in new[] { true, false })
                 {
                     using var world = NewWorld(mod, fromSave);
-                    c.That(Engine.Walkers.TuningOf(world) == default, $"{name}: a world starts without the fixes");
+                    c.That(PathFixes.TuningOf(world) == PathFix.None, $"{name}: a world starts without the fixes");
                     Frame(mod, world);
                     Frame(mod, world);
-                    var got = Engine.Walkers.TuningOf(world);
-                    c.That(got == expected, $"{name} ({(fromSave ? "load" : "new game")}): the world's fixes {expected.Describe()}", got.Describe());
-                    var status = Engine.Walkers.Status;
-                    c.That(status.Applied == expected && status.LastTick == world.Tick - 1, $"{name}: the status says the system runs and applied them",
-                        status.ToString());
+                    var got = PathFixes.TuningOf(world);
+                    c.That(got == expected, $"{name} ({(fromSave ? "load" : "new game")}): the world's fixes {expected}", got.ToString());
                     mod.Host.Refresh();
-                    c.That(mod.Settings.Shown.Walkers.StartsWith("system running", StringComparison.Ordinal)
-                        && mod.Settings.Shown.Walkers.Contains($"world uses {(on ? (name.Contains("switched off") ? 3 : 4) : 0)} of 4"),
-                        $"{name}: the row says so", mod.Settings.Shown.Walkers);
-                    c.That(mod.Settings.Shown.BackOff.StartsWith(expected.BackOff ? "on:" : "off:", StringComparison.Ordinal),
-                        $"{name}: the back-off row", mod.Settings.Shown.BackOff);
+                    c.That(PathFixes.Applied == expected && mod.Settings.Shown.PathFixes.Contains("wait for followers off") == !on, $"{name}: the row says so",
+                        mod.Settings.Shown.PathFixes);
                 }
                 c.That(mod.Settings.SettingsLayout == PathfindingSettings.CurrentLayout, $"{name}: the file is carried to layout {PathfindingSettings.CurrentLayout}");
             }
@@ -128,53 +121,38 @@ static class ChainTests
             using (var first = NewWorld(mod, fromSave: true))
             {
                 Frame(mod, first);
-                c.That(Engine.Walkers.TuningOf(first) == AllFixes(true), "the first world has them");
+                c.That(PathFixes.TuningOf(first) == AllFixes(true), "the first world has them");
             }
             using var second = NewWorld(mod, fromSave: true);
-            c.That(Engine.Walkers.TuningOf(second) == default, "a loaded world starts without them");
+            c.That(PathFixes.TuningOf(second) == PathFix.None, "a loaded world starts without them");
             Frame(mod, second);
-            c.That(Engine.Walkers.TuningOf(second) == AllFixes(true), "and gets them at the next frame", Engine.Walkers.TuningOf(second).Describe());
+            c.That(PathFixes.TuningOf(second) == AllFixes(true), "and gets them at the next frame", PathFixes.TuningOf(second).ToString());
         }),
         ("chain: switching profiles reaches the world", c =>
         {
             var mod = new Mod(new() { ["SettingsLayout"] = "3", ["Profile"] = "Aggressive" });
             using var world = NewWorld(mod, fromSave: true);
             Frame(mod, world);
-            c.That(Engine.Walkers.TuningOf(world) == AllFixes(true), "Aggressive: on");
+            c.That(PathFixes.TuningOf(world) == AllFixes(true), "Aggressive: on");
             while (mod.Settings.Profile != PathProfile.VanillaSafe) mod.Profiles.Next();   // Ctrl+Shift+N until VanillaSafe
             Frame(mod, world);
-            c.That(mod.Settings.Profile == PathProfile.VanillaSafe && Engine.Walkers.TuningOf(world) == AllFixes(false), "VanillaSafe: off",
-                $"{mod.Settings.Profile} {Engine.Walkers.TuningOf(world).Describe()}");
+            c.That(mod.Settings.Profile == PathProfile.VanillaSafe && PathFixes.TuningOf(world) == AllFixes(false), "VanillaSafe: off",
+                $"{mod.Settings.Profile} {PathFixes.TuningOf(world)}");
             while (mod.Settings.Profile != PathProfile.Balanced) mod.Profiles.Next();
             Frame(mod, world);
-            c.That(mod.Settings.Profile == PathProfile.Balanced && Engine.Walkers.TuningOf(world) == AllFixes(true), "Balanced: on again");
-            var backOff = mod.Group.Settings.First(s => s.Key == nameof(PathfindingSettings.BackOffUnreachable));
-            backOff.Set(false);
+            c.That(mod.Settings.Profile == PathProfile.Balanced && PathFixes.TuningOf(world) == AllFixes(true), "Balanced: on again");
+            mod.Group.Settings.First(s => s.Key == nameof(PathfindingSettings.WaitForFollowers)).Set(false);
             Frame(mod, world);
-            c.That(!Engine.Walkers.TuningOf(world).BackOff && Engine.Walkers.TuningOf(world).Recover, "one switch off: that fix off, the others on");
+            c.That(PathFixes.TuningOf(world) == (PathFix.All & ~PathFix.Wait), "one switch off: that fix off, the others on");
         }),
-        ("chain: the walker rows sit in one group, always shown", c =>
+        ("chain: the rows, and nothing left of the walker fixes", c =>
         {
             var mod = new Mod(new());
-            string[] rows = ["WalkersInForce", "WalkerBackOffRow", "WalkerFollowersRow", "WalkerRecoverRow", "WalkerLongStepsRow", "WalkerFloorBandRow"];
-            const string soFar = "Walker fixes and hazards: so far";
-            foreach (string key in rows)
-            {
-                var row = mod.Group.Settings.First(s => s.Key == key);
-                c.That(row.SubGroup == soFar && row.Visible && !row.Header, $"{key}: in '{soFar}', visible, not a header");
-                c.That(row.Text.Length is > 0 and <= 70, $"{key}: a short text that fits its box", row.Text);
-            }
-            c.That(!mod.Group.Settings.Any(s => s.SubGroup == soFar && s.Header), "the group has no switch it folds under");
-            var keys = mod.Group.Settings.Select(s => s.Key).ToList();
-            c.That(!keys.Any(k => k.StartsWith("Engine") || k is "SkipHopelessSearches" or "RememberRepeatedRequests"), "the engine guards' settings and rows are gone (2.4.0)");
-            var snapshot = Engine.Walkers.Snapshot();
-            foreach (string name in new[] { "installed.backoff", "world.backoff", "system.worldsReady", "system.commandsApplied", "system.lastTick",
-                "backoff.acted", "backoff.provisional", "backoff.asksHeld", "backoff.faults", "recover.acted", "recover.faults", "longsteps.acted",
-                "longsteps.faults", "floorband.acted", "floorband.faults", "faults", "backoff.followerWaits", "backoff.followerAsksHeld",
-                "backoff.followerRunsEnded", "recover.beside", "floorband.seamDropped" })
-                c.That(snapshot.ContainsKey(name), $"reflection snapshot has '{name}'");
-            var method = Type.GetType("MeitouPathfinding.Engine.Walkers, MeitouPathfinding.Engine")?.GetMethod("Snapshot", BindingFlags.Public | BindingFlags.Static);
-            c.That(method?.Invoke(null, null) is IReadOnlyDictionary<string, long>, "Walkers.Snapshot() found by name, as telemetry would");
+            foreach (string key in new[] { "PathFixesRow", "HazardRow" }) c.That(mod.Group.Settings.First(s => s.Key == key).Visible, key + " shown");
+            c.That(mod.Group.Settings.Where(s => s.Visible).All(s => !s.Key.StartsWith("Walker") && s.Key is not ("BackOffUnreachable" or "LongStepsInPieces")),
+                "no switch and no row of the walker fixes");
+            var method = Type.GetType("MeitouPathfinding.Engine.PathFixes, MeitouPathfinding.Engine")?.GetMethod("Snapshot", BindingFlags.Public | BindingFlags.Static);
+            c.That(method?.Invoke(null, null) is IReadOnlyDictionary<string, long>, "PathFixes.Snapshot() found by name, as telemetry would");
         }),
     ];
 }
