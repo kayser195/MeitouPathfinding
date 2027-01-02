@@ -266,6 +266,14 @@ public sealed class PathfindingSettings
     public bool LeadersGetThrough { get; set; } = true;
 
     /// <summary>
+    /// A walker that gets nowhere for 8 seconds of walking follows its path's own line for 4, past bodies and the walls it rubs at (3.1.0, <see cref="Engine.PathFix.Free"/>).
+    /// </summary>
+    [Setting("Free walkers stuck on the spot", Hint = "Someone who walks for 8 seconds without getting nearer, thrown to and fro at a wall or in a crowd, follows the "
+        + "line of their path for 4 seconds, past bodies and the wall they rub at. Never off the walkable ground. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool FreeStuckWalkers { get; set; } = true;
+
+    /// <summary>
     /// One of your characters that others are told to follow slows down while the last of them falls more than 12 metres behind, down to a bit under that one's own speed, so a Garru keeps up (3.0.0, <see cref="Engine.PathFix.Wait"/>).
     /// </summary>
     [Setting("Wait for followers", Hint = "One of your characters that others are told to follow slows down while the last of them falls more than 12 metres "

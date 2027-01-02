@@ -40,7 +40,8 @@ sealed class PathFixLink(PathfindingSettings settings, WorldCounter worlds, Acti
         (s.WaitForFollowers ? PathFix.Wait : 0) |
         (s.RecoverOffMesh ? PathFix.Recover : 0) |
         (s.KeepFromEdges ? PathFix.Room : 0) |
-        (s.LeadersGetThrough ? PathFix.Lead : 0);
+        (s.LeadersGetThrough ? PathFix.Lead : 0) |
+        (s.FreeStuckWalkers ? PathFix.Free : 0);
 
     /// <summary>Whether a world takes a command received from another machine: only the host's.</summary>
     public static bool Allow(World world, PathFixCommand command) => command.Seat == 0;

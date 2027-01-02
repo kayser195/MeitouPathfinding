@@ -192,7 +192,8 @@ static class SavedSettings
     /// <summary>
     /// The path fixes' switches layout 7 (3.1.0) added.
     /// </summary>
-    public static readonly string[] NewIn7 = [nameof(PathfindingSettings.KeepFromEdges), nameof(PathfindingSettings.LeadersGetThrough)];
+    public static readonly string[] NewIn7 = [nameof(PathfindingSettings.KeepFromEdges), nameof(PathfindingSettings.LeadersGetThrough),
+        nameof(PathfindingSettings.FreeStuckWalkers)];
 
     /// <summary>
     /// The path fixes' switches, all but the last added by layout 6 (3.0.0), all governed by the profile.
@@ -210,6 +211,7 @@ static class SavedSettings
         nameof(PathfindingSettings.RecoverOffMesh),
         nameof(PathfindingSettings.KeepFromEdges),
         nameof(PathfindingSettings.LeadersGetThrough),
+        nameof(PathfindingSettings.FreeStuckWalkers),
     ];
 
     /// <summary>

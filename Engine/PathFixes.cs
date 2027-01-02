@@ -48,8 +48,11 @@ public enum PathFix
     /// <summary>A leader on its way is not pushed about by its own squad, which makes way.</summary>
     Lead = 1024,
 
+    /// <summary>A walker that walks on the spot for seconds follows its path's own line for a moment, past what holds it.</summary>
+    Free = 2048,
+
     /// <summary>Every fix.</summary>
-    All = 2047,
+    All = 4095,
 }
 
 /// <summary>
@@ -66,7 +69,7 @@ public static partial class PathFixes
     public const int FaultLimit = 3;
 
     /// <summary>The fixes one by one, in the order of their counters.</summary>
-    public static readonly PathFix[] Each = [PathFix.Piers, PathFix.Floors, PathFix.Loops, PathFix.Corners, PathFix.Slopes, PathFix.Followers, PathFix.Straight, PathFix.Wait, PathFix.Recover, PathFix.Room, PathFix.Lead];
+    public static readonly PathFix[] Each = [PathFix.Piers, PathFix.Floors, PathFix.Loops, PathFix.Corners, PathFix.Slopes, PathFix.Followers, PathFix.Straight, PathFix.Wait, PathFix.Recover, PathFix.Room, PathFix.Lead, PathFix.Free];
 
     /// <summary>One world's switches, and what its walkers' waiting looked up this tick.</summary>
     sealed class WorldState
@@ -114,6 +117,21 @@ public static partial class PathFixes
 
         /// <summary>When it was last put back on the walkable ground, kept from path to path.</summary>
         public long RecoveredAt = long.MinValue;
+
+        /// <summary>The goal a walk is watched for, where it was and how much of its way was left when it last got on, and its steps since; kept from path to path.</summary>
+        public Vector2 WatchGoal;
+
+        /// <inheritdoc cref="WatchGoal"/>
+        public Vector3 WatchAt;
+
+        /// <inheritdoc cref="WatchGoal"/>
+        public float WatchLeft = -1;
+
+        /// <inheritdoc cref="WatchGoal"/>
+        public int WatchTicks, Frees;
+
+        /// <summary>When it is looked at next, and until when it follows its path's line.</summary>
+        public long LookAt, FreeUntil;
     }
 
     /// <summary>By world, and by its walkability (the hooks without a world).</summary>
@@ -215,6 +233,13 @@ public static partial class PathFixes
             hasher.Add(m.Firm ?? Vector3.Zero);
             hasher.Add(m.FirmAt);
             hasher.Add(m.RecoveredAt);
+            hasher.Add(m.WatchGoal);
+            hasher.Add(m.WatchAt);
+            hasher.Add(m.WatchLeft);
+            hasher.Add(m.WatchTicks);
+            hasher.Add(m.Frees);
+            hasher.Add(m.LookAt);
+            hasher.Add(m.FreeUntil);
         }
     }
 
@@ -263,6 +288,7 @@ public static partial class PathFixes
         PathFix.Recover => "back on walkable ground",
         PathFix.Room => "room at edges",
         PathFix.Lead => "leaders get through",
+        PathFix.Free => "on from the spot",
         _ => "?",
     };
 
@@ -389,15 +415,15 @@ public static partial class PathFixes
                     harmony.Patch(Find(typeof(NavmeshWalkability), "FindPath", "Vector3 Vector3 NavAgent List`1"), postfix: Own(nameof(FindPathPostfix)))))
                 fixes |= PathFix.Straight;
         }
-        if (Try(Name(PathFix.Lead), [nameof(StepBodyPrefix), nameof(StepBodyFinalizer), nameof(NotePushPrefix), nameof(InTheWayPrefix)], () =>
+        if (Try(Name(PathFix.Lead), [nameof(StepBodyPrefix), nameof(StepBodyPostfix), nameof(StepBodyFinalizer), nameof(NotePushPrefix), nameof(InTheWayPrefix)], () =>
             {
                 var note = Move("NotePushOut", "Int32 CharacterCold Vector2 Single SeparationState&");
                 var way = Move("InTheWay", "CharacterHot& CharacterCold Boolean");
                 var step = Move("StepBody", "World Int32 CharacterHot& CharacterHot& CharacterCold StepState&");
                 harmony.Patch(way, prefix: Own(nameof(InTheWayPrefix)));
                 harmony.Patch(note, prefix: Own(nameof(NotePushPrefix)));
-                harmony.Patch(step, prefix: Own(nameof(StepBodyPrefix)), finalizer: Own(nameof(StepBodyFinalizer)));
-            })) fixes |= PathFix.Lead;
+                harmony.Patch(step, prefix: Own(nameof(StepBodyPrefix)), postfix: Own(nameof(StepBodyPostfix)), finalizer: Own(nameof(StepBodyFinalizer)));
+            })) fixes |= PathFix.Lead | ((fixes & PathFix.Floors) != 0 ? PathFix.Free : 0);
         if (Try(Name(PathFix.Room), [nameof(PortalsTranspiler), nameof(RoomOf)], () =>
             {
                 var portals = typeof(NavQuery).GetMethods(any).Where(m => m.Name == "Portals" && m.GetParameters().Any(p => p.ParameterType == typeof(NavAgent))).ToList();

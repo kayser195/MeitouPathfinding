@@ -28,6 +28,11 @@ public static partial class PathFixes
     static void WallPostfix(IWalkability __0, Vector3 __1, in CharacterHot __2, CharacterCold __3, ref Vector2 __5, float __6, ref bool __result)
     {
         var on = OnIn(__0);
+        if (t_free && AlongOwnLine(__0, __1, __2, __3, ref __5, __6))
+        {
+            __result = true;
+            return;
+        }
         if ((on & PathFix.Corners) != 0)
             try
             {

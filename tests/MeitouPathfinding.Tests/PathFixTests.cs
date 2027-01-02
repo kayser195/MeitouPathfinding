@@ -173,6 +173,51 @@ static class PathFixTests
             Hook("StepBodyFinalizer");
             c.That(Hook("NotePushPrefix", new CharacterCold { SquadId = 3 }) is true, "after its step: the game's own");
         }),
+        ("path fixes: a walker thrown to and fro for eight seconds follows its path's line, one that gets on never", c =>
+        {
+            var (world, nav, s) = Made(PathFix.Free, s => s.Rect(300, 300, 900, 400, 0));
+            using var _ = world;
+            Vector3 At(float x, float z) => new(s.Ox + x, 0, s.Oz + z);
+            CharacterHot Hot(float x, float speed) => new()
+            {
+                Position = At(x, 350), Velocity = new(speed, 0, 0), MaxSpeed = 30, Alive = true, Goal = new(s.Ox + 890, s.Oz + 350), Flags = (ushort)MoveFlags.HasPath,
+            };
+            long FreedAt(Func<int, float> x, float speed)
+            {
+                var cold = new CharacterCold { Name = "turtle", Path = [At(890, 350)], PathStart = At(310, 350), PathExact = int.MaxValue };
+                var until = typeof(PathFixes).GetNestedType("Memo", BindingFlags.NonPublic)!.GetField("FreeUntil")!;
+                for (int t = 0; t < 1200; t++)
+                {
+                    Hook("Watch", (long)t, 1 / 30f, 1, Hot(x(t), speed), Hot(x(t), speed), cold);
+                    if ((long)until.GetValue(Hook("MemoOf", cold, At(x(t), 350)))! > t) return t;
+                }
+                return -1;
+            }
+            long swings = FreedAt(t => 500 + 4 * MathF.Sin(t / 20f), 15);
+            c.That(swings is > 200 and < 400, "to and fro on the spot: freed after 8 s and a little", swings.ToString());
+            c.Equal(-1L, FreedAt(t => 310 + t * 0.25f, 15), "a slow one that gets on: never");
+            c.Equal(-1L, FreedAt(_ => 500, 0), "one that waits: never");
+
+            var free = typeof(PathFixes).GetField("t_free", BindingFlags.NonPublic | BindingFlags.Static)!;
+            var walker = new CharacterCold { Name = "turtle", Path = [At(890, 350)], PathStart = At(310, 350), PathExact = int.MaxValue };
+            (bool, Vector2) Line(float z)
+            {
+                object?[] args = [nav, At(500, z), Hot(500, 15), walker, Vector2.Zero, 1 / 30f];
+                return ((bool)Hook("AlongOwnLine", args)!, (Vector2)args[4]!);
+            }
+            c.That(!Line(350).Item1, "not freed: the game's own step");
+            free.SetValue(null, true);
+            try
+            {
+                c.That(Line(350) is (true, { X: > 0.4f and < 0.6f, Y: 0 }), "freed: half its speed along the line", Line(350).ToString());
+                c.That(Line(355) is (true, { X: > 0, Y: < 0 }), "beside the line: back onto it", Line(355).ToString());
+                c.That(!Line(390).Item1, "far beside it: the game's own step");
+            }
+            finally
+            {
+                free.SetValue(null, false);
+            }
+        }),
         ("path fixes: an NPC stuck off the walkable ground is put back on it, once a minute", c =>
         {
             var (world, _, s) = Made(PathFix.Recover, s => s.Rect(300, 300, 400, 400, 0));
