@@ -51,8 +51,11 @@ public enum PathFix
     /// <summary>A walker that walks on the spot for seconds follows its path's own line for a moment, past what holds it.</summary>
     Free = 2048,
 
+    /// <summary>A large animal's search for a short hop ends after far fewer polygons than the game's limit.</summary>
+    Hops = 4096,
+
     /// <summary>Every fix.</summary>
-    All = 4095,
+    All = 8191,
 }
 
 /// <summary>
@@ -69,7 +72,7 @@ public static partial class PathFixes
     public const int FaultLimit = 3;
 
     /// <summary>The fixes one by one, in the order of their counters.</summary>
-    public static readonly PathFix[] Each = [PathFix.Piers, PathFix.Floors, PathFix.Loops, PathFix.Corners, PathFix.Slopes, PathFix.Followers, PathFix.Straight, PathFix.Wait, PathFix.Recover, PathFix.Room, PathFix.Lead, PathFix.Free];
+    public static readonly PathFix[] Each = [PathFix.Piers, PathFix.Floors, PathFix.Loops, PathFix.Corners, PathFix.Slopes, PathFix.Followers, PathFix.Straight, PathFix.Wait, PathFix.Recover, PathFix.Room, PathFix.Lead, PathFix.Free, PathFix.Hops];
 
     /// <summary>One world's switches, and what its walkers' waiting looked up this tick.</summary>
     sealed class WorldState
@@ -314,6 +317,7 @@ public static partial class PathFixes
         PathFix.Room => "room at edges",
         PathFix.Lead => "leaders get through",
         PathFix.Free => "on from the spot",
+        PathFix.Hops => "short hops of large animals",
         _ => "?",
     };
 
@@ -449,6 +453,18 @@ public static partial class PathFixes
                 harmony.Patch(note, prefix: Own(nameof(NotePushPrefix)));
                 harmony.Patch(step, prefix: Own(nameof(StepBodyPrefix)), postfix: Own(nameof(StepBodyPostfix)), finalizer: Own(nameof(StepBodyFinalizer)));
             })) fixes |= PathFix.Lead | ((fixes & PathFix.Floors) != 0 ? PathFix.Free : 0);
+        if (Try(Name(PathFix.Hops), [nameof(SearchPrefix), nameof(SearchPostfix), nameof(SearchTranspiler), nameof(SearchLimit), nameof(PastLimit)], () =>
+            {
+                var searches = typeof(NavQuery).GetMethods(any).Where(m => m.Name == "RunSearch").ToList();
+                if (searches is not [var only]) throw new MissingMethodException("NavQuery.RunSearch not found");
+                looked["NavQuery.RunSearch"] = Gate.Fingerprint(only);
+                var p = only.GetParameters();
+                if (only.ReturnType != typeof(int) || p.Length < 8 || p[1].ParameterType != typeof(Vector3) || p[3].ParameterType != typeof(Vector3)
+                    || p[4].ParameterType != typeof(NavAgent) || p[6].ParameterType != typeof(long)) throw new MissingMethodException("NavQuery.RunSearch takes other parameters");
+                int reads = PatchProcessor.GetOriginalInstructions(only).Count(IsLimit);
+                if (reads < 6) throw new MissingMethodException($"NavQuery.RunSearch reads its limit {reads} times, fewer than 6");
+                harmony.Patch(only, prefix: Own(nameof(SearchPrefix)), postfix: Own(nameof(SearchPostfix)), transpiler: Own(nameof(SearchTranspiler)));
+            })) fixes |= PathFix.Hops;
         if (Try(Name(PathFix.Room), [nameof(PortalsTranspiler), nameof(RoomOf)], () =>
             {
                 var portals = typeof(NavQuery).GetMethods(any).Where(m => m.Name == "Portals" && m.GetParameters().Any(p => p.ParameterType == typeof(NavAgent))).ToList();

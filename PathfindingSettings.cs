@@ -273,6 +273,12 @@ public sealed class PathfindingSettings
         SubGroup = PathFixes)]
     public bool FreeStuckWalkers { get; set; } = true;
 
+    /// <summary>A large animal's search for a place close by ends after 15,000 polygons instead of 100,000 (3.1.0, <see cref="Engine.PathFix.Hops"/>).</summary>
+    [Setting("Shorter searches for herds", Hint = "Large animals following their herd look only so far for a way to a place close by, and go as near as they can. "
+        + "Saves processor time where swamp turtles live. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool ShortHerdSearches { get; set; } = true;
+
     /// <summary>
     /// One of your characters that others are told to follow slows down while the last of them falls more than 12 metres behind, down to a bit under that one's own speed, so a Garru keeps up (3.0.0, <see cref="Engine.PathFix.Wait"/>).
     /// </summary>

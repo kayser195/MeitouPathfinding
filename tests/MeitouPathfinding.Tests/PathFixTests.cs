@@ -254,6 +254,23 @@ static class PathFixTests
             c.That(ticks is > 90 and < 200, "on foot, 30 units a second", ticks.ToString());
             c.That((hot.Flags & (ushort)MoveFlags.NeedPath) != 0, "and asks for its path from there");
         }),
+        ("path fixes: only a large animal's short hop is searched less", c =>
+        {
+            var (world, _, _) = Made(PathFix.Hops, s => s.Rect(300, 300, 400, 400, 0));
+            using var _ = world;
+            int Limit(float radius, float far, long deadline = 0)
+            {
+                Hook("SearchPrefix", Vector3.Zero, new Vector3(far, 0, 0), new NavAgent { Radius = radius }, deadline, null);
+                return (int)Hook("SearchLimit")!;
+            }
+            c.Equal(15000, Limit(30, 60), "a turtle 60 off its place");
+            c.Equal(100000, Limit(30, 2000), "its patrol");
+            c.Equal(100000, Limit(4, 60), "a human");
+            c.Equal(100000, Limit(30, 60, 5), "a search with a deadline of its own");
+            PathFixes.SetTuning(world, PathFix.All & ~PathFix.Hops);
+            c.Equal(100000, Limit(30, 60), "the switch off");
+            c.Equal(100001, (int)Hook("PastLimit")!, "one past it says the limit was met");
+        }),
         ("path fixes: an NPC stuck off the walkable ground is put back on it, once a minute", c =>
         {
             var (world, _, s) = Made(PathFix.Recover, s => s.Rect(300, 300, 400, 400, 0));

@@ -44,6 +44,7 @@ public static class KnownPrints
         ["MovementSystem.StepBody"] = "06DF445433E9A77A",
         ["MovementSystem.ThinkFollow"] = "56346568F93033E9",
         ["NavQuery.Portals"] = "9967B7611751FD38",
+        ["NavQuery.RunSearch"] = "0D04EA95D1798D63",
         ["NavSystem.UpdatePlayerRoute"] = "32AA169FFBCE2EDF",
         ["NavmeshWalkability.FindPath"] = "30251E08EC2786A5",
         ["NavmeshWalkability.Rough"] = "E90B44F78D47CD33",
