@@ -152,8 +152,9 @@ looked for) lives per character, enters the world hash while a fix is on and is 
   path's line for 4 seconds, at most 5 times on one spot. An NPC given 8 or more rough paths within 300 units over at least 50 seconds is trapped
   on a ledge: it looks up to 320 round for walkable ground past a gap that leads at least 150 nearer its goal and crosses over, and its squad goes
   the same way. An NPC that stands 15 seconds at the foot of a roof its goal was drawn on ends its walk there.
-- **Shorter searches for herds** (`ShortHerdSearches`, 3.1.0). A large animal's (path radius 10 or more) search for a place less than 600 away ends
+- **Shorter searches** (`ShortHerdSearches`, 3.1.0). A large animal's (path radius 10 or more) search for a place less than 600 away ends
   after 6,000 polygons, not 100,000; it then goes to the nearest point, as the game has it do at its own limit.
+  A trip of 50,000 or more whose route search ran to its end without a route is remembered: the next 100 asks for it get that answer at once.
 - **Put stuck NPCs back on walkable ground** (`RecoverOffMesh`, kept from 1.3.0; NPCs only). When an NPC's blocked tries are used up and it
   stands off the navmesh, it goes back to the last point it passed that is on it (at most 30 away), or just inside the edge it stands beside
   (at most 5), once in 60 seconds. Without it, test games had NPCs standing off the navmesh for up to two minutes at a time.
@@ -352,7 +353,7 @@ that was really stuck.
 ## Changes
 
 - **3.1.0:** NPCs go round hostile towns and acid water on far trips too. Four new fixes for walking: away from the edges of stairs, leaders through
-  their own group, walkers stuck on the spot or on a ledge, and shorter searches for herds of large animals. Settings layout 7.
+  their own group, walkers stuck on the spot or on a ledge, and shorter searches for herds of large animals and for trips with no route. Settings layout 7.
 - **3.0.0:** eight new fixes for paths and walking, for your own characters too (see *Paths and walking*): piers and bridges on far routes, the path's
   own floor, no loops, free at walls, down from steep ground, fewer follower asks, straighter walking, and waiting for followers. Of the four
   walker fixes of 1.3.0 only the off-mesh recovery stays, as one of them; the others are gone with their settings and rows. Settings layout 6. Needs MeitouClient 0.61.0 or later. `.mod` header version 19.

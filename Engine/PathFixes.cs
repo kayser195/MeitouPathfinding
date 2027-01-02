@@ -353,7 +353,7 @@ public static partial class PathFixes
         PathFix.Room => "room at edges",
         PathFix.Lead => "leaders get through",
         PathFix.Free => "on from the spot",
-        PathFix.Hops => "short hops of large animals",
+        PathFix.Hops => "shorter searches",
         _ => "?",
     };
 
@@ -489,8 +489,10 @@ public static partial class PathFixes
                 harmony.Patch(note, prefix: Own(nameof(NotePushPrefix)));
                 harmony.Patch(step, prefix: Own(nameof(StepBodyPrefix)), postfix: Own(nameof(StepBodyPostfix)), finalizer: Own(nameof(StepBodyFinalizer)));
             })) fixes |= PathFix.Lead | ((fixes & PathFix.Floors) != 0 ? PathFix.Free : 0);
-        if (Try(Name(PathFix.Hops), [nameof(SearchPrefix), nameof(SearchPostfix), nameof(SearchTranspiler), nameof(SearchLimit), nameof(PastLimit)], () =>
+        if (Try(Name(PathFix.Hops), [nameof(SearchPrefix), nameof(SearchPostfix), nameof(SearchTranspiler), nameof(SearchLimit), nameof(PastLimit), nameof(DeadPrefix), nameof(DeadPostfix)], () =>
             {
+                var rough = Find(typeof(NavmeshWalkability), "Rough", "Vector3 Vector3 NavAgent Func`2");
+                if (rough.ReturnType != typeof(List<Vector3>)) throw new MissingMethodException("NavmeshWalkability.Rough returns something else");
                 var searches = typeof(NavQuery).GetMethods(any).Where(m => m.Name == "RunSearch").ToList();
                 if (searches is not [var only]) throw new MissingMethodException("NavQuery.RunSearch not found");
                 looked["NavQuery.RunSearch"] = Gate.Fingerprint(only);
@@ -500,6 +502,7 @@ public static partial class PathFixes
                 int reads = PatchProcessor.GetOriginalInstructions(only).Count(IsLimit);
                 if (reads < 6) throw new MissingMethodException($"NavQuery.RunSearch reads its limit {reads} times, fewer than 6");
                 harmony.Patch(only, prefix: Own(nameof(SearchPrefix)), postfix: Own(nameof(SearchPostfix)), transpiler: Own(nameof(SearchTranspiler)));
+                harmony.Patch(rough, prefix: Own(nameof(DeadPrefix)), postfix: new HarmonyMethod(Own(nameof(DeadPostfix)).method, Priority.First));
             })) fixes |= PathFix.Hops;
         if (Try(Name(PathFix.Room), [nameof(PortalsTranspiler), nameof(RoomOf)], () =>
             {

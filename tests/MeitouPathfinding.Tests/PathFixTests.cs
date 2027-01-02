@@ -312,6 +312,25 @@ static class PathFixTests
             c.Equal(100000, Limit(30, 60), "the switch off");
             c.Equal(100001, (int)Hook("PastLimit")!, "one past it says the limit was met");
         }),
+        ("path fixes: a trip across the map that has no route is not searched again at once", c =>
+        {
+            var (world, nav, _) = Made(PathFix.Hops, s => s.Rect(300, 300, 400, 400, 0));
+            using var _ = world;
+            bool Searched(float x, float goal, bool route)
+            {
+                object?[] args = [nav, new Vector3(x, 0, 0), new Vector3(goal, 0, 0), null, null];
+                if (Hook("DeadPrefix", args) is false) return ((List<Vector3>)args[4]!).Count != 0;
+                Hook("DeadPostfix", nav, args[1], args[2], route ? new List<Vector3> { Vector3.Zero, Vector3.One } : []);
+                return true;
+            }
+            c.That(Searched(100, 90000, true) && Searched(100, 90000, true), "one with a route: searched each time");
+            c.That(Searched(0, 200000, false) && !Searched(0, 200000, false) && !Searched(300, 195000, false), "none: the next ones from and to close by are answered at once");
+            c.That(Searched(5000, 200000, false) && Searched(0, 150000, false), "from or to elsewhere: searched");
+            c.That(Searched(0, 30000, false) && Searched(0, 30000, false), "a shorter trip: each time");
+            int asks = 0;
+            while (!Searched(0, 200000, false) && asks < 500) asks++;
+            c.Equal(98, asks, "after 100 asks the game looks again");
+        }),
         ("path fixes: an NPC stuck off the walkable ground is put back on it, once a minute", c =>
         {
             var (world, _, s) = Made(PathFix.Recover, s => s.Rect(300, 300, 400, 400, 0));
