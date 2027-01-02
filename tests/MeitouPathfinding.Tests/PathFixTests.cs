@@ -218,6 +218,42 @@ static class PathFixTests
                 free.SetValue(null, false);
             }
         }),
+        ("path fixes: a walker stopped again and again at the edge of its island walks the ground to the next one", c =>
+        {
+            var (world, _, s) = Made(PathFix.Free, s => { s.Rect(300, 300, 400, 400, -50); s.Rect(500, 300, 600, 400, -50); });
+            using var _ = world;
+            Vector3 At(float x, float z) => new(s.Ox + x, -50, s.Oz + z);
+            CharacterHot Hot(float x) => new()
+            {
+                Position = At(x, 350), MaxSpeed = 90, Alive = true, Goal = new(s.Ox + 590, s.Oz + 350), Flags = (ushort)MoveFlags.HasPath,
+            };
+            int Stops(CharacterCold cold, Func<int, float> x, int most = 20)
+            {
+                for (int i = 1; i <= most; i++)
+                    if (Hook("PocketStop", i * 100L, world.Walkability, Hot(x(i)), cold) is true) return i;
+                return -1;
+            }
+            CharacterCold Cold(float to) => new() { Name = "patrol", Path = [At(to, 350)], PathStart = At(398, 350), PathExact = 0 };
+
+            var cold = Cold(590);
+            int stops = Stops(cold, i => i % 2 == 0 ? 398 : 305);
+            c.That(stops == 6, "the sixth stop sends it out, whichever end it was stopped at", stops.ToString());
+            c.Equal(-1, Stops(Cold(450), _ => 398), "no walkable ground along its path: it stays");
+            c.Equal(-1, Stops(Cold(590), i => 398 - i * 5000), "stopped somewhere else each time: never");
+
+            var memo = Hook("MemoOf", cold, At(398, 350));
+            var hot = Hot(398);
+            int ticks = 0;
+            while (ticks < 600 && memo!.GetType().GetField("Out")!.GetValue(memo) is not null)
+            {
+                object?[] args = [700L + ticks++, 1 / 30f, world.Walkability, hot, hot, cold, memo];
+                Hook("StepOut", args);
+                hot = (CharacterHot)args[4]!;
+            }
+            c.That(hot.Position.X > s.Ox + 499 && hot.Position.X < s.Ox + 520 && MathF.Abs(hot.Position.Y + 50) < 2, "it is on the other side", $"{hot.Position} after {ticks}");
+            c.That(ticks is > 90 and < 200, "on foot, 30 units a second", ticks.ToString());
+            c.That((hot.Flags & (ushort)MoveFlags.NeedPath) != 0, "and asks for its path from there");
+        }),
         ("path fixes: an NPC stuck off the walkable ground is put back on it, once a minute", c =>
         {
             var (world, _, s) = Made(PathFix.Recover, s => s.Rect(300, 300, 400, 400, 0));

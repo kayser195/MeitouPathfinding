@@ -269,7 +269,7 @@ public sealed class PathfindingSettings
     /// A walker that gets nowhere for 8 seconds of walking follows its path's own line for 4, past bodies and the walls it rubs at (3.1.0, <see cref="Engine.PathFix.Free"/>).
     /// </summary>
     [Setting("Free walkers stuck on the spot", Hint = "Someone who walks for 8 seconds without getting nearer, thrown to and fro at a wall or in a crowd, follows the "
-        + "line of their path for 4 seconds, past bodies and the wall they rub at. Never off the walkable ground. Acts at once.",
+        + "line of their path for 4 seconds, past bodies and the wall they rub at. Someone trapped on a ledge climbs across to the next walkable ground on their way. Acts at once.",
         SubGroup = PathFixes)]
     public bool FreeStuckWalkers { get; set; } = true;
 

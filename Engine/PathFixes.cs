@@ -132,6 +132,24 @@ public static partial class PathFixes
 
         /// <summary>When it is looked at next, and until when it follows its path's line.</summary>
         public long LookAt, FreeUntil;
+
+        /// <summary>Where it was stopped on the rough part of its paths, how often, and when a stop counts next.</summary>
+        public Vector2 PocketAt;
+
+        /// <inheritdoc cref="PocketAt"/>
+        public int PocketStops;
+
+        /// <inheritdoc cref="PocketAt"/>
+        public long PocketNext;
+
+        /// <summary>The walkable ground it crosses a gap to, or null; for which goal, and until when.</summary>
+        public Vector3? Out;
+
+        /// <inheritdoc cref="Out"/>
+        public Vector2 OutGoal;
+
+        /// <inheritdoc cref="Out"/>
+        public long OutUntil;
     }
 
     /// <summary>By world, and by its walkability (the hooks without a world).</summary>
@@ -240,6 +258,13 @@ public static partial class PathFixes
             hasher.Add(m.Frees);
             hasher.Add(m.LookAt);
             hasher.Add(m.FreeUntil);
+            hasher.Add(m.PocketAt);
+            hasher.Add(m.PocketStops);
+            hasher.Add(m.PocketNext);
+            hasher.Add(m.Out is null ? 0 : 1);
+            hasher.Add(m.Out ?? default);
+            hasher.Add(m.OutGoal);
+            hasher.Add(m.OutUntil);
         }
     }
 

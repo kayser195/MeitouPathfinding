@@ -60,6 +60,16 @@ public static partial class PathFixes
 
     static bool HoldPrefix(World __0, int __1, ref CharacterHot __2, CharacterCold __3)
     {
+        if ((OnIn(__0) & PathFix.Free) != 0)
+            try
+            {
+                if (PocketStop(__0.Tick, __0.Walkability, __2, __3)) return false;
+            }
+            catch (Exception e)
+            {
+                Fault(PathFix.Free, e);
+            }
+
         // Off the navmesh the whole path is the rough one, whose blocks the game counts apart (until 3.1.0 those walkers stood for minutes).
         if (Math.Max(__3.BlockedRepaths, __3.ProvisionalBlocked) < HeldRepaths || (OnIn(__0) & PathFix.Slopes) == 0) return true;
         try

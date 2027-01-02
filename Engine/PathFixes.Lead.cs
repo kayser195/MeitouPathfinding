@@ -34,9 +34,15 @@ public static partial class PathFixes
 
     static void StepBodyPostfix(World __0, int __1, in CharacterHot __2, ref CharacterHot __3, CharacterCold __4)
     {
-        if (__4.InCombat || __2.Task == (byte)CharacterTask.Follow || !OnPath(__3, __4) || (OnIn(__0) & PathFix.Free) == 0) return;
+        if ((OnIn(__0) & PathFix.Free) == 0) return;
         try
         {
+            if (s_memos.TryGetValue(__4, out var m) && m.Out is not null)
+            {
+                StepOut(__0.Tick, __0.StepTicks(__1) * __0.TickSeconds, __0.Walkability, __2, ref __3, __4, m);
+                return;
+            }
+            if (__4.InCombat || __2.Task == (byte)CharacterTask.Follow || !OnPath(__3, __4)) return;
             Watch(__0.Tick, __0.TickSeconds, __0.StepTicks(__1), __2, __3, __4);
         }
         catch (Exception e)
