@@ -198,6 +198,24 @@ static class PathFixTests
             c.Equal(-1L, FreedAt(t => 310 + t * 0.25f, 15), "a slow one that gets on: never");
             c.Equal(-1L, FreedAt(_ => 500, 0), "one that waits: never");
 
+            // At the foot of the roof its goal was drawn on: over after 15 s, but not for one of the player's or a goal given with its height.
+            long OverAt(float x, bool player, float height)
+            {
+                var cold = new CharacterCold { Name = "guard", IsPlayer = player, Path = [At(890, 350)], PathStart = At(310, 350), PathExact = 0 };
+                (cold.GoalHeight, cold.GoalHeightAt) = (height, new(s.Ox + 890, s.Oz + 350));
+                for (int t = 0; t < 1200; t++)
+                {
+                    var hot = Hot(x + 2 * MathF.Sin(t / 20f), 10);
+                    hot.Task = (byte)CharacterTask.GoTo;
+                    if (Hook("Watch", (long)t, 1 / 30f, 1, hot, hot, cold) is true) return t;
+                }
+                return -1;
+            }
+            c.That(OverAt(886, false, float.NaN) is > 440 and < 560, "at its goal's foot: over after 15 s", OverAt(886, false, float.NaN).ToString());
+            c.Equal(-1L, OverAt(886, true, float.NaN), "the player's: never");
+            c.Equal(-1L, OverAt(886, false, 200), "a goal with a height: never");
+            c.Equal(-1L, OverAt(700, false, float.NaN), "far from its goal: never");
+
             var free = typeof(PathFixes).GetField("t_free", BindingFlags.NonPublic | BindingFlags.Static)!;
             var walker = new CharacterCold { Name = "turtle", Path = [At(890, 350)], PathStart = At(310, 350), PathExact = int.MaxValue };
             (bool, Vector2) Line(float z)

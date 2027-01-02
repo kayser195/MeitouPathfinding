@@ -50,7 +50,7 @@ public static partial class PathFixes
                 return;
             }
             if (__4.InCombat || !OnPath(__3, __4)) return;
-            Watch(__0.Tick, __0.TickSeconds, __0.StepTicks(__1), __2, __3, __4);
+            if (Watch(__0.Tick, __0.TickSeconds, __0.StepTicks(__1), __2, __3, __4)) EndWalk(__0, __1);
         }
         catch (Exception e)
         {
@@ -83,6 +83,9 @@ public static partial class PathFixes
     /// <summary>The seconds of walking without getting on after which a walker is freed, and for how long.</summary>
     const float WatchFor = 8, FreeFor = 4;
 
+    /// <summary>The seconds without getting on at its goal after which a walk is over.</summary>
+    const float EndFor = 15;
+
     /// <summary>The share of its speed that counts as getting on, and how far from where it was it has left the spot.</summary>
     const float WatchShare = 0.15f, WatchLeave = 120;
 
@@ -92,15 +95,16 @@ public static partial class PathFixes
     /// <summary>Times one is freed on one spot.</summary>
     const int FreeTimes = 5;
 
-    static void Watch(long tick, float second, int ticks, in CharacterHot p, in CharacterHot n, CharacterCold cold)
+    /// <returns>Whether its walk is over: it has stood at its goal for a while and cannot get onto it.</returns>
+    static bool Watch(long tick, float second, int ticks, in CharacterHot p, in CharacterHot n, CharacterCold cold)
     {
         // Only steps it means to take count: one that waits is not stuck. Its velocity is the one it wants.
         float speed = new Vector2(p.Velocity.X, p.Velocity.Z).Length();
-        if (speed < 3) return;
+        if (speed < 3) return false;
 
         var m = MemoOf(cold, p.Position);
         m.WatchTicks += ticks;
-        if (tick < m.LookAt) return;
+        if (tick < m.LookAt) return false;
 
         m.LookAt = tick + WatchEvery;
         float left = Vector2.Distance(Flat(n.Position), Flat(cold.Path[n.PathCursor]));
@@ -112,15 +116,30 @@ public static partial class PathFixes
         {
             if (away) m.Frees = 0;
             (m.WatchGoal, m.WatchAt, m.WatchLeft, m.WatchTicks) = (n.Goal, n.Position, left, 0);
-            return;
+            return false;
         }
-        if (walked < WatchFor || left < 2 * cold.FootprintRadius + 10) return;
+
+        // A place drawn without a height can lie on a roof or a wall top: the walker at its foot is as near as it gets.
+        float near = 2 * cold.FootprintRadius + 10;
+        if (walked >= EndFor && !cold.IsPlayer && n.Task == (byte)CharacterTask.GoTo && Vector2.Distance(Flat(n.Position), n.Goal) < near
+            && (float.IsNaN(cold.GoalHeight) || cold.GoalHeightAt != n.Goal))
+        {
+            m.WatchLeft = -1;
+            Act(PathFix.Free);
+            return true;
+        }
+        if (walked < WatchFor || left < near) return false;
 
         m.WatchTicks = 0;
-        if (m.Frees++ >= FreeTimes) return;
+        if (m.Frees++ >= FreeTimes) return false;
         m.FreeUntil = tick + (long)(FreeFor / second);
         Act(PathFix.Free);
+        return false;
     }
+
+    /// <summary>Ends a walk as the end of its path does. In a method of its own: a client without it turns off this fix alone.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void EndWalk(World world, int slot) => MovementSystem.FinishWalk(world, slot);
 
     /// <summary>A freed walker's step at a wall: along its path's line, which lies on the walkable ground all along.</summary>
     static bool AlongOwnLine(IWalkability walk, Vector3 from, in CharacterHot n, CharacterCold cold, ref Vector2 step, float dt)
