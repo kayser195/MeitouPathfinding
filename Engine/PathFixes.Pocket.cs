@@ -20,13 +20,15 @@ public static partial class PathFixes
     const float PocketSeconds = 50, PocketReach = 300;
 
     /// <summary>How far off walkable ground is looked for, in what steps, how much the ground may rise or fall per unit, and how much nearer it must lead.</summary>
-    const float OutFar = 160, OutStep = 4, OutSlope = 2, OutGain = 150;
+    const float OutFar = 320, OutStep = 4, OutSlope = 2, OutGain = 150;
 
     /// <summary>The places the game's path search is asked from.</summary>
-    const int OutTries = 4;
+    const int OutTries = 8, OutWays = 24;
 
     /// <summary>The most units a second one walks out with.</summary>
     const float OutSpeed = 30;
+
+    static long s_pockets;
 
     /// <summary>A walker at its step: a new path is counted, and it is sent out when it was given too many here.</summary>
     static void PocketPath(long tick, float second, IWalkability walk, in CharacterHot n, CharacterCold cold, Memo m)
@@ -39,8 +41,18 @@ public static partial class PathFixes
         if (m.Pockets == 0 || Vector2.Distance(me, m.PocketAt) > PocketReach) (m.PocketAt, m.Pockets, m.PocketSince) = (me, 0, tick);
         if (++m.Pockets < PocketPlans || (tick - m.PocketSince) * second < PocketSeconds) return;
 
-        // Looked for at most every few paths: at the island's ends, where its paths start.
-        if (WayOut(walk, n, cold) is not { } to) return;
+        // Looked for again every few paths, as its paths start at each of the island's ends in turn.
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        var way = WayOut(walk, n, cold);
+        if (Interlocked.Increment(ref s_pockets) <= 5)
+            s_log($"path fixes: {cold.Name} was given {m.Pockets} paths in one place at {n.Position.X:0} {n.Position.Y:0} {n.Position.Z:0}: "
+                + (way is { } w ? $"crosses to {w.X:0} {w.Y:0} {w.Z:0}" : "no way across found")
+                + $" ({System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0.0} ms)");
+        if (way is not { } to)
+        {
+            m.Pockets -= 3;
+            return;
+        }
 
         (m.Out, m.OutGoal, m.Pockets) = (to, n.Goal, 0);
         m.OutUntil = tick + (long)((5 + 2 * Vector2.Distance(Flat(to), me) / MathF.Max(MathF.Min(OutSpeed, n.MaxSpeed * 0.5f), 1)) / second);
@@ -52,9 +64,9 @@ public static partial class PathFixes
     {
         var me = Flat(n.Position);
         var found = new List<(float Far, Vector3 At)>();
-        for (int k = 0; k < 16; k++)
+        for (int k = 0; k < OutWays; k++)
         {
-            var v = new Vector2(MathF.Cos(k * MathF.PI / 8), MathF.Sin(k * MathF.PI / 8));
+            var v = new Vector2(MathF.Cos(k * MathF.Tau / OutWays), MathF.Sin(k * MathF.Tau / OutWays));
             bool gap = false;
             for (float d = OutStep; d <= OutFar; d += OutStep)
             {
@@ -67,7 +79,7 @@ public static partial class PathFixes
                     var on = at + v * OutStep;
                     if (walk.TryStand(on.X, on.Y, y, out float y2) && walk.IsOnSurface(on.X, on.Y, y2)) (at, y) = (on, y2);
                     if (Walkable(walk, n.Position, at, cold.FootprintRadius)) found.Add((d, new(at.X, y, at.Y)));
-                    break;
+                    gap = false;
                 }
             }
         }
@@ -77,8 +89,14 @@ public static partial class PathFixes
         float least = Vector2.Distance(Flat(n.Position), n.Goal);
         for (int i = 0; i < cold.PathExact && i < cold.Path.Length; i++) least = MathF.Min(least, Vector2.Distance(Flat(cold.Path[i]), n.Goal));
         var goal = new Vector3(n.Goal.X, cold.Path[^1].Y, n.Goal.Y);
-        foreach (var (_, at) in found.OrderBy(f => f.Far).Take(OutTries))
+        int tries = 0;
+        foreach (var (_, at) in found.OrderBy(f => f.Far).Take(3 * OutTries))
         {
+            // The island itself again, past a crack in it.
+            var back = walk.FindPath(n.Position, at);
+            if (back.Found && back.Exact >= back.Points.Count && Vector2.Distance(Flat(back.Points[^1]), Flat(at)) < 8) continue;
+            if (++tries > OutTries) break;
+
             var path = walk.FindPath(at, goal);
             for (int i = 0; i < path.Points.Count && i < path.Exact; i++)
                 if (Vector2.Distance(Flat(path.Points[i]), n.Goal) < least - OutGain) return at;
