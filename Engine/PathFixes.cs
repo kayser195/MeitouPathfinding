@@ -140,7 +140,10 @@ public static partial class PathFixes
         public Vector2 PocketAt;
 
         /// <inheritdoc cref="PocketAt"/>
-        public int Pockets;
+        public int Pockets, PocketFails;
+
+        /// <summary>The next path counts from this tick on.</summary>
+        public long PocketNext;
 
         /// <inheritdoc cref="PocketAt"/>
         public long PocketSince;
@@ -281,6 +284,8 @@ public static partial class PathFixes
             hasher.Add(m.FreeUntil);
             hasher.Add(m.PocketAt);
             hasher.Add(m.Pockets);
+            hasher.Add(m.PocketFails);
+            hasher.Add(m.PocketNext);
             hasher.Add(m.PocketSince);
             hasher.Add(m.Out is null ? 0 : 1);
             hasher.Add(m.Out ?? default);

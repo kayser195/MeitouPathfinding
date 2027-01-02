@@ -40,8 +40,12 @@ public static partial class PathFixes
         m.PocketPath = cold.Path;
         if (cold.InCombat || cold.IsPlayer || (n.Flags & (ushort)MoveFlags.HasPath) == 0 || cold.PathExact >= cold.Path.Length || cold.FootprintRadius >= HopRadius) return;
 
+        // One that follows something has its path's end moved all the time, which is no new path: at most one counts each second.
+        if (tick < m.PocketNext) return;
+        m.PocketNext = tick + (long)(1 / second);
+
         var me = Flat(n.Position);
-        if (m.Pockets == 0 || Vector2.Distance(me, m.PocketAt) > PocketReach) (m.PocketAt, m.Pockets, m.PocketSince) = (me, 0, tick);
+        if (m.PocketSince == 0 || Vector2.Distance(me, m.PocketAt) > PocketReach) (m.PocketAt, m.Pockets, m.PocketSince, m.PocketFails) = (me, 0, tick, 0);
         if (++m.Pockets < PocketPlans || (tick - m.PocketSince) * second < PocketSeconds) return;
 
         // Looked for again every few paths, as its paths start at each of the island's ends in turn.
@@ -53,11 +57,11 @@ public static partial class PathFixes
                 + $" ({System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0.0} ms)");
         if (way is not { } to)
         {
-            m.Pockets -= 3;
+            m.Pockets -= 3 << Math.Min(m.PocketFails++, 4);
             return;
         }
 
-        (m.OutGoal, m.Pockets, m.Along) = (n.Goal, 0, false);
+        (m.OutGoal, m.PocketSince, m.Along) = (n.Goal, 0, false);
         (m.SentAt, m.SentFrom, m.SentTo) = (tick, me, to);
         Send(tick, second, to, n, m);
         Act(PathFix.Free);
