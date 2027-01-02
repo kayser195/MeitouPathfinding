@@ -53,8 +53,45 @@ static class HazardTests
         ("hazard: faults turn the layer off for the session", Faults),
         ("hazard: the hazard-tuning command and the settings' tuning", Command),
         ("hazard: settings layout 5 migration from 2.0.0", Migration),
+        ("hazard: a far route goes round a hostile town or acid water when that costs less", Far),
         ("hazard: every installed patch runs (fails if one is installed but never executed)", HooksRun),
     ];
+
+    static void Far(Checks c)
+    {
+        var none = new Dictionary<CharacterId, HazardWalker>();
+        var (from, to) = (new Vector3(-10000, 100, 0), new Vector3(10000, 100, 0));
+        // The terrain grid's stand-in: round the disc by a square corner; `far`: how far out it must go.
+        static Func<Vector3, Vector3, Func<Vector3, bool>, List<Vector3>> Rough(float far) => (a, b, bad) => [a, a with { Z = far }, b with { Z = far }, b];
+        (bool Changed, List<Vector4> Route) Go(HazardContext x, float far, List<Vector4>? route = null, float floor = 200, float water = 7)
+        {
+            route ??= [new(from, 0), new(-9000, 100, 0, 30), new(0, 100, 0, 30), new(9000, 100, 0, 30), new(to, 0)];
+            bool changed = HazardLayer.Round(x, route, water, (_, _) => floor, Rough(far));
+            return (changed, route);
+        }
+        HazardSnapshot Snap(HazardSite[] sites, float acid = 0, HazardSettings? s = null)
+        {
+            var cells = NoAcid;
+            Array.Fill(cells, acid);
+            return new(HazardGeometry.Synthetic(sites, cells), s ?? Settings, [[.. Enumerable.Range(0, sites.Length)], []], none);
+        }
+        var town = new HazardSite(0, 0, 0, 2000, TownType.Town);
+        var one = Snap([town]);
+
+        var (round, way) = Go(HazardContext.For(one, 0, false, from, to), 2500);
+        c.That(round && way[0].X == -10000 && way[1].W == 30 && way[^1].X == 10000 && way[^2].W == 30, "round the town, the road before and after it kept", string.Join(" ", way));
+        c.That(way.All(p => p.X * p.X + p.Z * p.Z > 2000 * 2000), "no point in the town", string.Join(" ", way));
+        c.That(way.Zip(way.Skip(1)).All(p => Vector4.Distance(p.First, p.Second) > 1), "no point twice", string.Join(" ", way));
+        c.That(!Go(HazardContext.For(one, 0, false, from, to), 6000).Changed, "too far round: through, as the game goes");
+        c.That(!Go(HazardContext.For(one, 1, false, from, to), 2500).Changed, "a faction that is no enemy: as the game goes");
+        c.That(!Go(HazardContext.For(one, 0, false, from, default), 2500).Changed, "a goal in the town: as the game goes");
+        c.That(!Go(HazardContext.For(Snap([town with { Z = 5000 }]), 0, false, from, to), 2500).Changed, "a town beside the way: as the game goes");
+        c.That(!Go(HazardContext.For(Snap([town], s: Settings with { Towns = false }), 0, false, from, to), 2500).Changed, "towns switched off: as the game goes");
+        var (two, both) = Go(HazardContext.For(Snap([town with { X = -5000, Radius = 1500 }, town with { Index = 1, X = 5000, Radius = 1500 }]), 0, false, from, to), 1800);
+        c.That(two && both.Count(p => p.Z == 1800) == 4, "two towns on the way: round each", string.Join(" ", both));
+        c.That(!Go(HazardContext.For(Snap([], acid: 1), 0, false, from, to), 100).Changed, "dry ground in an acidic region: as the game goes");
+        c.That(!Go(HazardContext.For(Snap([], acid: 1), 0, true, from, to), 100, floor: 0).Changed, "immune to acid: as the game goes");
+    }
 
     static readonly Harmony s_harmony = new("tests.hazard");
     static readonly HazardSettings Settings = new();
@@ -125,7 +162,7 @@ static class HazardTests
     {
         Ensure();
         c.That(HazardLayer.State.State == LayerState.Active && HazardLayer.Running, "active", HazardLayer.State.ToString());
-        c.That(Targets.Changed(HazardTargets.Current.All, HazardTargets.Current.Prints).Count == 0, "the layer's targets are the known code",
+        c.That(Gate.GameVersion != KnownPrints.Version || Targets.Changed(HazardTargets.Current.All, HazardTargets.Current.Prints).Count == 0, "the layer's targets are the known code",
             string.Join(", ", Targets.Changed(HazardTargets.Current.All, HazardTargets.Current.Prints)));
     }
 

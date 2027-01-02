@@ -370,7 +370,7 @@ public static class HazardTargets
             new(Query, "TravelFactor", ["NavRef", "NavAgent"], false),
             new(Query, "Relax", ["CorridorSearch&", "Int32", "ZoneNavMesh", "Int32", "NavRef", "Single"], false),
             new(Query, "Search", ["CorridorSearch&", "NavRef", "Int64", "GateSearchCache", "Int32"], false),
-            new(Query, "TryFindCorridor", ["Vector3", "Vector3", "NavAgent", "Func`2", "NavRef&", "Corridor&"], false),
+            new(Query, "TryFindCorridor", ["Vector3", "Vector3", "NavAgent", "Func`2", "NavRef&", "PathResult&", "Boolean"], false),
             new(Query, "FindPathToward", ["Vector3", "Vector3", "NavAgent"], false),
         ])
     {
@@ -398,7 +398,7 @@ public readonly record struct HazardCounters(
 /// is then its own. Up to 2.3.0 the whole exact search was run again instead, and nearest-point searches were left alone; since MeitouClient
 /// 0.55.0 the game answers a failed search's nearest point from that search's tree (2.4.0).</para>
 /// </summary>
-public static class HazardLayer
+public static partial class HazardLayer
 {
     public const int FaultLimit = 3;
 
@@ -512,6 +512,7 @@ public static class HazardLayer
             ["hazard.detours"] = c.Detours, ["hazard.capped"] = c.Capped, ["hazard.limitCuts"] = c.LimitCuts,
             ["hazard.fallbackRuns"] = c.FallbackRuns, ["hazard.fallbackFound"] = c.FallbackFound, ["hazard.snapshots"] = c.Snapshots,
             ["hazard.tables"] = c.Tables, ["hazard.tablePolygons"] = c.TablePolygons, ["hazard.faults"] = c.Faults,
+            ["hazard.farRoutes"] = FarCounters.Routes, ["hazard.farTouched"] = FarCounters.Touched, ["hazard.farRound"] = FarCounters.Round,
         };
     }
 
@@ -581,6 +582,7 @@ public static class HazardLayer
         harmony.Patch(s_search, prefix: Hook(nameof(SearchPrefix)), postfix: Hook(nameof(SearchPostfix)));
         harmony.Patch(answer.Method, prefix: Hook(nameof(AnswerPrefix)), finalizer: Hook(nameof(AnswerFinalizer)));
         foreach (var road in roads) harmony.Patch(road, prefix: Hook(nameof(LongPrefix)), finalizer: Hook(nameof(LongFinalizer)));
+        if (InstallFar(harmony) is { } noFar) left.Add(noFar);
 
         Set = set;
         Changed = Targets.Changed(set.All, set.Prints);

@@ -54,7 +54,7 @@ public sealed class PathfindingSettings
     /// 5 since 2.1.0, when the hostile-town and acid-water settings joined the profiles; 6 since 3.0.0, when the path fixes did and the
     /// walker fixes went. A file without it is from 1.0.0 and is carried over (<see cref="SavedSettings.Upgrades"/>), as is every older layout.
     /// </summary>
-    public const int CurrentLayout = 6;
+    public const int CurrentLayout = 7;
 
     /// <summary>
     /// The profile; choosing one sets the governed settings below.
@@ -248,6 +248,14 @@ public sealed class PathfindingSettings
         + "between. Acts at once.",
         SubGroup = PathFixes)]
     public bool StraighterPaths { get; set; } = true;
+
+    /// <summary>
+    /// A path's corners keep farther from walls and drops where there is room, as on stairs (3.1.0, <see cref="Engine.PathFix.Room"/>).
+    /// </summary>
+    [Setting("Keep away from edges", Hint = "Where there is room, walkers keep farther from walls and drops, so they no longer walk along the very edge of stairs "
+        + "and ramps. Narrow ways are used as before. Acts at once.",
+        SubGroup = PathFixes)]
+    public bool KeepFromEdges { get; set; } = true;
 
     /// <summary>
     /// One of your characters that others are told to follow slows down while the last of them falls more than 12 metres behind, down to a bit under that one's own speed, so a Garru keeps up (3.0.0, <see cref="Engine.PathFix.Wait"/>).

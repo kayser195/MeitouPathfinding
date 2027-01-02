@@ -112,6 +112,7 @@ static class SavedSettings
     /// (VanillaSafe: off; Balanced and Aggressive: theirs); Custom keeps every value it has and gets them at Balanced's, the defaults.</item>
     /// <item>Layout 5 (2.1.0) to 6 (3.0.0): the path fixes (<see cref="PathFixKeys"/>) likewise; the off-mesh recovery
     /// (1.3.0) keeps its value, and the three retired walker fixes go back to their defaults.</item>
+    /// <item>Layout 6 (3.0.0) to 7 (3.1.0): <see cref="PathfindingSettings.KeepFromEdges"/> likewise.</item>
     /// </list>
     /// </summary>
     public static Migration Plan(PathfindingSettings settings)
@@ -165,7 +166,11 @@ static class SavedSettings
 
         // To layout 6 (3.0.0): the path fixes the same way; the off-mesh recovery is older and keeps its value;
         // the other walker fixes are gone, so their switches no longer stay in the file.
-        foreach (string key in PathFixKeys.Where(k => k != nameof(PathfindingSettings.RecoverOffMesh))) Set(v, key, ProfileSync.PresetValue(key, v.Profile));
+        if (settings.SettingsLayout < 6)
+            foreach (string key in PathFixKeys.Where(k => k != nameof(PathfindingSettings.RecoverOffMesh))) Set(v, key, ProfileSync.PresetValue(key, v.Profile));
+
+        // To layout 7 (3.1.0): its new switch the same way.
+        Set(v, nameof(PathfindingSettings.KeepFromEdges), ProfileSync.PresetValue(nameof(PathfindingSettings.KeepFromEdges), v.Profile));
         v.BackOffUnreachable = v.LongStepsInPieces = v.WallFloorBand = true;
         v.SettingsLayout = PathfindingSettings.CurrentLayout;
 
@@ -198,6 +203,7 @@ static class SavedSettings
         nameof(PathfindingSettings.StraighterPaths),
         nameof(PathfindingSettings.WaitForFollowers),
         nameof(PathfindingSettings.RecoverOffMesh),
+        nameof(PathfindingSettings.KeepFromEdges),
     ];
 
     /// <summary>

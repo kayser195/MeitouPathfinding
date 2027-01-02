@@ -7,7 +7,7 @@ namespace MeitouPathfinding.Engine;
 public static class KnownPrints
 {
     /// <summary>The MeitouClient version the values were measured on.</summary>
-    public const string Version = "0.61.0";
+    public const string Version = "0.63.0";
 
     /// <summary>The hazard layer's targets.</summary>
     public static readonly IReadOnlyDictionary<string, string> Hazard = new Dictionary<string, string>
@@ -21,7 +21,7 @@ public static class KnownPrints
         ["NavQuery.Search(CorridorSearch&, NavRef, Int64, GateSearchCache, Int32)"] = "0BA78303F22CBC6D",
         ["NavQuery.TravelFactor(NavRef, NavAgent)"] = "E952D0415E870B39",
         ["NavQuery.TryCross(NavRef, NavRef, NavAgent, Vector3, Vector3&, Single&)"] = "DB64DDCDD515319C",
-        ["NavQuery.TryFindCorridor(Vector3, Vector3, NavAgent, Func`2, NavRef&, Corridor&)"] = "D293B65C159D50AD",
+        ["NavQuery.TryFindCorridor(Vector3, Vector3, NavAgent, Func`2, NavRef&, PathResult&, Boolean)"] = "9187339F67263AEF",
         ["NavmeshWalkability.ContinueRoad(Vector3, Vector3, RoadWaypoint[], Int32, RoadExitProof, NavAgent)"] = "A50B7552B1455CF5",
         ["NavmeshWalkability.LongRoute(NavWorld, Vector3, Vector3, NavAgent, Boolean, List`1)"] = "0F891A6432E48549",
         ["NavmeshWalkability.WalkRoadWaypoints(NavWorld&, Vector3, Vector3, RoadWaypoint[], Int32, NavAgent, Boolean, Boolean, Int32, RoadExitProof)"] = "2A762E9380740129",
@@ -32,14 +32,15 @@ public static class KnownPrints
     public static readonly IReadOnlyDictionary<string, string> PathFixes = new Dictionary<string, string>
     {
         ["BuildingFootprints.Obstacles"] = "ADCFBFDE4FF7E249",
-        ["MovementSystem.AsksAgainBlocked"] = "263027A5897EAA60",
         ["MovementSystem.AskFollowPath"] = "FABC5987DDC66D69",
+        ["MovementSystem.AsksAgainBlocked"] = "263027A5897EAA60",
         ["MovementSystem.CornerPassed"] = "385E295BF37420D4",
         ["MovementSystem.Hold"] = "AE5B43BCF095AF75",
         ["MovementSystem.OffTheWall"] = "F43BEDF70D011DAA",
-        ["MovementSystem.PathSpeed"] = "300DD9363C34E31E",
+        ["MovementSystem.PathSpeed"] = "C73D479E4E39D8B3",
         ["MovementSystem.Place"] = "C55BD12F3FFFC623",
         ["MovementSystem.ThinkFollow"] = "56346568F93033E9",
+        ["NavQuery.Portals"] = "9967B7611751FD38",
         ["NavSystem.UpdatePlayerRoute"] = "32AA169FFBCE2EDF",
         ["NavmeshWalkability.FindPath"] = "30251E08EC2786A5",
         ["NavmeshWalkability.Rough"] = "E90B44F78D47CD33",

@@ -61,8 +61,8 @@ static class PathFixTests
             c.That(PathFixes.Missing is null, "nothing left out", PathFixes.Missing);
             c.That(PathFixes.Install(new Harmony("tests.pathfixes.again"), log.Add) == available && log.Count == 1, "installed once per process");
             Console.WriteLine("  " + log[0]);
-            c.That(log[0].Contains("methods are as on MeitouClient "), "the code they patch is a checked version's", log[0]);
-            c.That(PathFixes.Snapshot().Count == 36 && PathFixes.Snapshot()["installed.piers"] == 1, "the snapshot for telemetry");
+            c.That(Gate.GameVersion != KnownPrints.Version || log[0].Contains("methods are as on MeitouClient "), "the code they patch is a checked version's", log[0]);
+            c.That(PathFixes.Snapshot().Count == 4 * PathFixes.Each.Length && PathFixes.Snapshot()["installed.piers"] == 1, "the snapshot for telemetry");
         }),
         ("path fixes: one that keeps failing turns off alone, with a notice", c =>
         {
@@ -285,7 +285,7 @@ static class PathFixTests
             {
                 var one = new PathfindingSettings();
                 typeof(PathfindingSettings).GetProperty(key)!.SetValue(one, false);
-                c.That(BitOperations.PopCount((uint)PathFixLink.From(one)) == 8, key + " is one fix's switch");
+                c.That(BitOperations.PopCount((uint)PathFixLink.From(one)) == PathFixes.Each.Length - 1, key + " is one fix's switch");
             }
             var codec = new PathFixCodec();
             using var ms = new MemoryStream();

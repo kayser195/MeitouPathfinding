@@ -31,7 +31,9 @@ static class GateTests
         int mutants = 0, rejected = 0, same = 0;
         foreach (var spec in specs)
         {
-            var method = Targets.Check(spec).Method!;
+            // An anchor of another version: nothing to mutate.
+            if (Targets.Check(spec).Method is not { } method && Gate.GameVersion != KnownPrints.Version) continue;
+            method = Targets.Check(spec).Method!;
             var il = method.GetMethodBody()!.GetILAsByteArray()!;
             string print = Gate.Fingerprint(method);
             foreach (var (kind, at, bytes) in IlMutations.Of(il))

@@ -42,8 +42,11 @@ public enum PathFix
     /// <summary>An NPC that stands off the walkable ground and cannot walk on is put back on it.</summary>
     Recover = 256,
 
+    /// <summary>A path's corners keep farther from walls and drops where there is room, as on stairs.</summary>
+    Room = 512,
+
     /// <summary>Every fix.</summary>
-    All = 511,
+    All = 1023,
 }
 
 /// <summary>
@@ -60,7 +63,7 @@ public static partial class PathFixes
     public const int FaultLimit = 3;
 
     /// <summary>The fixes one by one, in the order of their counters.</summary>
-    public static readonly PathFix[] Each = [PathFix.Piers, PathFix.Floors, PathFix.Loops, PathFix.Corners, PathFix.Slopes, PathFix.Followers, PathFix.Straight, PathFix.Wait, PathFix.Recover];
+    public static readonly PathFix[] Each = [PathFix.Piers, PathFix.Floors, PathFix.Loops, PathFix.Corners, PathFix.Slopes, PathFix.Followers, PathFix.Straight, PathFix.Wait, PathFix.Recover, PathFix.Room];
 
     /// <summary>One world's switches, and what its walkers' waiting looked up this tick.</summary>
     sealed class WorldState
@@ -118,7 +121,7 @@ public static partial class PathFixes
     sealed record Last(object World, object Walk, object? Nav, WorldState State);
 
     static Last? s_last;
-    static readonly long[] s_acted = new long[9], s_faults = new long[9];
+    static readonly long[] s_acted = new long[Each.Length], s_faults = new long[Each.Length];
     static bool s_installed;
     static Action<string> s_log = Console.WriteLine;
     static PathFix s_available;
@@ -255,6 +258,7 @@ public static partial class PathFixes
         PathFix.Straight => "straighter paths",
         PathFix.Wait => "wait for followers",
         PathFix.Recover => "back on walkable ground",
+        PathFix.Room => "room at edges",
         _ => "?",
     };
 
@@ -381,6 +385,15 @@ public static partial class PathFixes
                     harmony.Patch(Find(typeof(NavmeshWalkability), "FindPath", "Vector3 Vector3 NavAgent List`1"), postfix: Own(nameof(FindPathPostfix)))))
                 fixes |= PathFix.Straight;
         }
+        if (Try(Name(PathFix.Room), [nameof(PortalsTranspiler), nameof(RoomOf)], () =>
+            {
+                var portals = typeof(NavQuery).GetMethods(any).Where(m => m.Name == "Portals" && m.GetParameters().Any(p => p.ParameterType == typeof(NavAgent))).ToList();
+                if (portals is not [var only]) throw new MissingMethodException("NavQuery.Portals not found");
+                looked["NavQuery.Portals"] = Gate.Fingerprint(only);
+                int reads = PatchProcessor.GetOriginalInstructions(only).Count(ReadsRadius);
+                if (reads != 1) throw new MissingMethodException($"NavQuery.Portals reads the walker's radius {reads} times, not once");
+                harmony.Patch(only, transpiler: Own(nameof(PortalsTranspiler)));
+            })) fixes |= PathFix.Room;
         if (s_navOf is not null && Try(Name(PathFix.Piers), [nameof(RoughPostfix), nameof(ObstaclesPostfix), nameof(PlayerRoutePrefix)], () =>
             {
                 s_rough = Find(typeof(NavmeshWalkability), "Rough", "Vector3 Vector3 NavAgent Func`2").CreateDelegate<RoughRoute>();
