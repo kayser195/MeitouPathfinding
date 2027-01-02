@@ -23,7 +23,10 @@ public static partial class PathFixes
     const float OutFar = 320, OutStep = 4, OutSlope = 2, OutGain = 150;
 
     /// <summary>The places the game's path search is asked from.</summary>
-    const int OutTries = 8, OutWays = 24;
+    const int OutTries = 4, OutWays = 24;
+
+    /// <summary>How long after its leader a follower may still go along.</summary>
+    const float AlongSeconds = 60;
 
     /// <summary>The most units a second one walks out with.</summary>
     const float OutSpeed = 30;
@@ -54,9 +57,35 @@ public static partial class PathFixes
             return;
         }
 
-        (m.Out, m.OutGoal, m.Pockets) = (to, n.Goal, 0);
-        m.OutUntil = tick + (long)((5 + 2 * Vector2.Distance(Flat(to), me) / MathF.Max(MathF.Min(OutSpeed, n.MaxSpeed * 0.5f), 1)) / second);
+        (m.OutGoal, m.Pockets, m.Along) = (n.Goal, 0, false);
+        (m.SentAt, m.SentFrom, m.SentTo) = (tick, me, to);
+        Send(tick, second, to, n, m);
         Act(PathFix.Free);
+    }
+
+    static void Send(long tick, float second, Vector3 to, in CharacterHot n, Memo m)
+    {
+        m.OutUntil = tick + (long)((5 + 2 * Vector2.Distance(Flat(to), Flat(n.Position)) / MathF.Max(MathF.Min(OutSpeed, n.MaxSpeed * 0.5f), 1)) / second);
+        m.Out = to;
+    }
+
+    /// <summary>A follower whose leader was sent across from close by in the last minute goes the same way: on its own it is left behind for good.</summary>
+    static void PocketAlong(World world, int slot, in CharacterHot n, CharacterCold cold)
+    {
+        long tick = world.Tick;
+        if ((tick + slot) % 30 != 0 || cold.InCombat || cold.IsPlayer || cold.SquadId < 0 || world.Squads.Find(cold.SquadId) is not { } squad
+            || !world.Characters.TryResolveNext(squad.Leader, out int lead) || lead == slot || world.Characters.Cold(lead) is not { } leader
+            || !s_memos.TryGetValue(leader, out var sent)) return;
+
+        // What the leader's step wrote this very tick is not read: the steps of one tick run side by side.
+        long since = tick - sent.SentAt;
+        if (sent.SentAt == 0 || since < 2 || since * world.TickSeconds > AlongSeconds || Vector2.Distance(Flat(n.Position), sent.SentFrom) > PocketReach) return;
+
+        var m = MemoOf(cold, n.Position);
+        if (m.AlongAt == sent.SentAt || !Walkable(world.Walkability, n.Position, Flat(sent.SentTo), cold.FootprintRadius)) return;
+
+        (m.AlongAt, m.Along) = (sent.SentAt, true);
+        Send(tick, world.TickSeconds, sent.SentTo, n, m);
     }
 
     /// <summary>Walkable ground past a short gap from which the game's path leads clearly nearer the goal than from here; else null.</summary>
@@ -127,7 +156,8 @@ public static partial class PathFixes
     static void StepOut(long tick, float dt, IWalkability walk, in CharacterHot p, ref CharacterHot n, CharacterCold cold, Memo m)
     {
         if (m.Out is not { } to) return;
-        if (cold.InCombat || !n.Alive || (n.Flags & (ushort)MoveFlags.HasPath) == 0 || tick > m.OutUntil || Vector2.Distance(n.Goal, m.OutGoal) > 50)
+        if (cold.InCombat || !n.Alive || tick > m.OutUntil
+            || !m.Along && ((n.Flags & (ushort)MoveFlags.HasPath) == 0 || Vector2.Distance(n.Goal, m.OutGoal) > 50))
         {
             m.Out = null;
             return;
@@ -139,7 +169,7 @@ public static partial class PathFixes
         {
             m.Out = null;
             n.Position = to;
-            n.Flags |= (ushort)MoveFlags.NeedPath;
+            if ((n.Flags & (ushort)MoveFlags.HasPath) != 0) n.Flags |= (ushort)MoveFlags.NeedPath;
             return;
         }
 

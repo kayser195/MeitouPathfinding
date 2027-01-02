@@ -44,7 +44,12 @@ public static partial class PathFixes
             }
             if ((__3.Flags & (ushort)MoveFlags.HasPath) != 0 && __4.PathExact < __4.Path.Length)
                 PocketPath(__0.Tick, __0.TickSeconds, __0.Walkability, __3, __4, m ?? MemoOf(__4, __2.Position));
-            if (__4.InCombat || __2.Task == (byte)CharacterTask.Follow || !OnPath(__3, __4)) return;
+            if (__2.Task == (byte)CharacterTask.Follow)
+            {
+                PocketAlong(__0, __1, __3, __4);
+                return;
+            }
+            if (__4.InCombat || !OnPath(__3, __4)) return;
             Watch(__0.Tick, __0.TickSeconds, __0.StepTicks(__1), __2, __3, __4);
         }
         catch (Exception e)

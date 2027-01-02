@@ -156,6 +156,21 @@ public static partial class PathFixes
 
         /// <inheritdoc cref="Out"/>
         public long OutUntil;
+
+        /// <summary>When, from where and to where it was sent across last, for its followers.</summary>
+        public long SentAt;
+
+        /// <inheritdoc cref="SentAt"/>
+        public Vector2 SentFrom;
+
+        /// <inheritdoc cref="SentAt"/>
+        public Vector3 SentTo;
+
+        /// <summary>It goes along with its leader, and for which time it was sent.</summary>
+        public bool Along;
+
+        /// <inheritdoc cref="Along"/>
+        public long AlongAt;
     }
 
     /// <summary>By world, and by its walkability (the hooks without a world).</summary>
@@ -271,6 +286,11 @@ public static partial class PathFixes
             hasher.Add(m.Out ?? default);
             hasher.Add(m.OutGoal);
             hasher.Add(m.OutUntil);
+            hasher.Add(m.SentAt);
+            hasher.Add(m.SentFrom);
+            hasher.Add(m.SentTo);
+            hasher.Add(m.Along ? 1 : 0);
+            hasher.Add(m.AlongAt);
         }
     }
 
