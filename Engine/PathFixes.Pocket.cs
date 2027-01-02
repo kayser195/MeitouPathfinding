@@ -7,62 +7,81 @@ namespace MeitouPathfinding.Engine;
 
 /// <summary>
 /// Out of a pocket (3.1.0, part of <see cref="PathFix.Free"/>). On a ledge the walkable ground can be an island: the searched part of a long path ends
-/// at its edge and the rough part leads on over ground the game refuses. The walker asks again there, is led to the island's other end, is stopped
-/// there as well, and so on for good: the game's count of blocked tries starts again at each long enough way. One stopped <see cref="PocketStopsMost"/>
-/// times in one area walks the ground along its rough path to the next walkable ground, where the slope allows it and no wall is in the way.
+/// at its edge, and the rough part leads on over a cliff. There the walker asks again and is led to the island's other end, asks again, and so on
+/// for good; no step is ever refused, so the game never counts it. One given <see cref="PocketPlans"/> such paths in one small area looks round for
+/// walkable ground across a short gap, and walks there over the ground when the game's own path from there gets it clearly nearer its goal.
 /// </summary>
 public static partial class PathFixes
 {
-    /// <summary>The stops in one area before a walker leaves it, the ticks between two that count, and how wide the area is.</summary>
-    const int PocketStopsMost = 6, PocketEvery = 60;
+    /// <summary>The paths with a rough part a walker is given in one area, over how many seconds, and how wide the area is.</summary>
+    const int PocketPlans = 8;
 
-    /// <inheritdoc cref="PocketStopsMost"/>
-    const float PocketReach = 600;
+    /// <inheritdoc cref="PocketPlans"/>
+    const float PocketSeconds = 50, PocketReach = 300;
 
-    /// <summary>How far on walkable ground is looked for along the path, in what steps, and how much the ground may rise or fall per unit.</summary>
-    const float OutFar = 500, OutStep = 4, OutSlope = 2;
+    /// <summary>How far off walkable ground is looked for, in what steps, how much the ground may rise or fall per unit, and how much nearer it must lead.</summary>
+    const float OutFar = 160, OutStep = 4, OutSlope = 2, OutGain = 150;
+
+    /// <summary>The places the game's path search is asked from.</summary>
+    const int OutTries = 4;
 
     /// <summary>The most units a second one walks out with.</summary>
     const float OutSpeed = 30;
 
-    /// <summary>A walker stopped on the rough part of its path: counted, and sent out when it was stopped here too often. True while it walks out.</summary>
-    static bool PocketStop(long tick, IWalkability walk, in CharacterHot n, CharacterCold cold)
+    /// <summary>A walker at its step: a new path is counted, and it is sent out when it was given too many here.</summary>
+    static void PocketPath(long tick, float second, IWalkability walk, in CharacterHot n, CharacterCold cold, Memo m)
     {
-        if (cold.InCombat || (n.Flags & (ushort)MoveFlags.HasPath) == 0 || n.PathCursor >= cold.Path.Length || n.PathCursor < cold.PathExact) return false;
+        if (ReferenceEquals(cold.Path, m.PocketPath)) return;
+        m.PocketPath = cold.Path;
+        if (cold.InCombat || cold.IsPlayer || (n.Flags & (ushort)MoveFlags.HasPath) == 0 || cold.PathExact >= cold.Path.Length || cold.FootprintRadius >= HopRadius) return;
 
-        var m = MemoOf(cold, n.Position);
-        if (m.Out is not null) return true;
-        if (tick < m.PocketNext) return false;
-
-        m.PocketNext = tick + PocketEvery;
         var me = Flat(n.Position);
-        if (m.PocketStops == 0 || Vector2.Distance(me, m.PocketAt) > PocketReach) (m.PocketAt, m.PocketStops) = (me, 0);
-        if (++m.PocketStops < PocketStopsMost || WayOut(walk, n, cold) is not { } to) return false;
+        if (m.Pockets == 0 || Vector2.Distance(me, m.PocketAt) > PocketReach) (m.PocketAt, m.Pockets, m.PocketSince) = (me, 0, tick);
+        if (++m.Pockets < PocketPlans || (tick - m.PocketSince) * second < PocketSeconds) return;
 
-        (m.Out, m.OutGoal, m.PocketStops) = (to, n.Goal, 0);
-        m.OutUntil = tick + 150 + (long)(60 * Vector2.Distance(Flat(to), me) / MathF.Max(MathF.Min(OutSpeed, n.MaxSpeed * 0.5f), 1));
+        // Looked for at most every few paths: at the island's ends, where its paths start.
+        if (WayOut(walk, n, cold) is not { } to) return;
+
+        (m.Out, m.OutGoal, m.Pockets) = (to, n.Goal, 0);
+        m.OutUntil = tick + (long)((5 + 2 * Vector2.Distance(Flat(to), me) / MathF.Max(MathF.Min(OutSpeed, n.MaxSpeed * 0.5f), 1)) / second);
         Act(PathFix.Free);
-        return true;
     }
 
-    /// <summary>The first walkable ground past the gap its path leads over, when the ground to it can be walked; else null.</summary>
+    /// <summary>Walkable ground past a short gap from which the game's path leads clearly nearer the goal than from here; else null.</summary>
     static Vector3? WayOut(IWalkability walk, in CharacterHot n, CharacterCold cold)
     {
-        Vector2 me = Flat(n.Position), a = me;
-        bool gap = false;
-        float gone = 0;
-        for (int i = n.PathCursor; i < cold.Path.Length && gone < OutFar; i++)
+        var me = Flat(n.Position);
+        var found = new List<(float Far, Vector3 At)>();
+        for (int k = 0; k < 16; k++)
         {
-            var b = Flat(cold.Path[i]);
-            float leg = Vector2.Distance(a, b);
-            for (float d = OutStep; d < leg && gone < OutFar; d += OutStep, gone += OutStep)
+            var v = new Vector2(MathF.Cos(k * MathF.PI / 8), MathF.Sin(k * MathF.PI / 8));
+            bool gap = false;
+            for (float d = OutStep; d <= OutFar; d += OutStep)
             {
-                var at = Vector2.Lerp(a, b, d / leg);
+                var at = me + v * d;
                 float ground = walk.TerrainHeight(at.X, at.Y);
                 if (!walk.TryStand(at.X, at.Y, ground, out float y) || MathF.Abs(y - ground) > 6 || !walk.IsOnSurface(at.X, at.Y, y)) gap = true;
-                else if (gap) return Walkable(walk, n.Position, at, cold.FootprintRadius) ? new Vector3(at.X, y, at.Y) : null;
+                else if (gap)
+                {
+                    // A little past the edge, so its next path starts on that ground and not on this one.
+                    var on = at + v * OutStep;
+                    if (walk.TryStand(on.X, on.Y, y, out float y2) && walk.IsOnSurface(on.X, on.Y, y2)) (at, y) = (on, y2);
+                    if (Walkable(walk, n.Position, at, cold.FootprintRadius)) found.Add((d, new(at.X, y, at.Y)));
+                    break;
+                }
             }
-            a = b;
+        }
+        if (found.Count == 0) return null;
+
+        // Where its path's searched part ends is as near as this ground gets it.
+        float least = Vector2.Distance(Flat(n.Position), n.Goal);
+        for (int i = 0; i < cold.PathExact && i < cold.Path.Length; i++) least = MathF.Min(least, Vector2.Distance(Flat(cold.Path[i]), n.Goal));
+        var goal = new Vector3(n.Goal.X, cold.Path[^1].Y, n.Goal.Y);
+        foreach (var (_, at) in found.OrderBy(f => f.Far).Take(OutTries))
+        {
+            var path = walk.FindPath(at, goal);
+            for (int i = 0; i < path.Points.Count && i < path.Exact; i++)
+                if (Vector2.Distance(Flat(path.Points[i]), n.Goal) < least - OutGain) return at;
         }
         return null;
     }

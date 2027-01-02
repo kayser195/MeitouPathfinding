@@ -218,40 +218,46 @@ static class PathFixTests
                 free.SetValue(null, false);
             }
         }),
-        ("path fixes: a walker stopped again and again at the edge of its island walks the ground to the next one", c =>
+        ("path fixes: a walker given path after path on its island walks the ground to the next one", c =>
         {
-            var (world, _, s) = Made(PathFix.Free, s => { s.Rect(300, 300, 400, 400, -50); s.Rect(500, 300, 600, 400, -50); });
+            var (world, nav, s) = Made(PathFix.Free, s => { s.Rect(300, 300, 400, 400, -50); s.Rect(460, 300, 1000, 400, -50); });
             using var _ = world;
             Vector3 At(float x, float z) => new(s.Ox + x, -50, s.Oz + z);
             CharacterHot Hot(float x) => new()
             {
-                Position = At(x, 350), MaxSpeed = 90, Alive = true, Goal = new(s.Ox + 590, s.Oz + 350), Flags = (ushort)MoveFlags.HasPath,
+                Position = At(x, 350), MaxSpeed = 90, Alive = true, Goal = new(s.Ox + 990, s.Oz + 350), Flags = (ushort)MoveFlags.HasPath,
             };
-            int Stops(CharacterCold cold, Func<int, float> x, int most = 20)
+            object Memo(CharacterCold cold) => Hook("MemoOf", cold, At(398, 350))!;
+            object? Field(object memo, string name) => memo.GetType().GetField(name)!.GetValue(memo);
+            int Plans(CharacterCold cold, Func<int, float> x, int apart, int most = 30)
             {
                 for (int i = 1; i <= most; i++)
-                    if (Hook("PocketStop", i * 100L, world.Walkability, Hot(x(i)), cold) is true) return i;
+                {
+                    cold.Path = [At(i % 2 == 0 ? 305 : 398, 350), At(990, 350)];
+                    Hook("PocketPath", (long)i * apart, 1 / 30f, nav, Hot(x(i)), cold, Memo(cold));
+                    if (Field(Memo(cold), "Out") is not null) return i;
+                }
                 return -1;
             }
-            CharacterCold Cold(float to) => new() { Name = "patrol", Path = [At(to, 350)], PathStart = At(398, 350), PathExact = 0 };
+            CharacterCold Cold() => new() { Name = "patrol", Path = [], PathStart = At(398, 350), PathExact = 1 };
 
-            var cold = Cold(590);
-            int stops = Stops(cold, i => i % 2 == 0 ? 398 : 305);
-            c.That(stops == 6, "the sixth stop sends it out, whichever end it was stopped at", stops.ToString());
-            c.Equal(-1, Stops(Cold(450), _ => 398), "no walkable ground along its path: it stays");
-            c.Equal(-1, Stops(Cold(590), i => 398 - i * 5000), "stopped somewhere else each time: never");
+            var cold = Cold();
+            int plans = Plans(cold, i => i % 2 == 0 ? 398 : 305, 180);
+            c.That(plans is >= 9 and <= 11, "after 50 seconds of such paths it is sent out, at the end the gap is near", plans.ToString());
+            c.Equal(-1, Plans(Cold(), _ => 398, 20), "paths asked for quickly one after the other: not yet");
+            c.Equal(-1, Plans(Cold(), i => 398 - i * 400, 180), "each somewhere else: never");
 
-            var memo = Hook("MemoOf", cold, At(398, 350));
+            var memo = Memo(cold);
             var hot = Hot(398);
             int ticks = 0;
             while (ticks < 600 && memo!.GetType().GetField("Out")!.GetValue(memo) is not null)
             {
-                object?[] args = [700L + ticks++, 1 / 30f, world.Walkability, hot, hot, cold, memo];
+                object?[] args = [2000L + ticks++, 1 / 30f, nav, hot, hot, cold, memo];
                 Hook("StepOut", args);
                 hot = (CharacterHot)args[4]!;
             }
-            c.That(hot.Position.X > s.Ox + 499 && hot.Position.X < s.Ox + 520 && MathF.Abs(hot.Position.Y + 50) < 2, "it is on the other side", $"{hot.Position} after {ticks}");
-            c.That(ticks is > 90 and < 200, "on foot, 30 units a second", ticks.ToString());
+            c.That(hot.Position.X > s.Ox + 459 && hot.Position.X < s.Ox + 480 && MathF.Abs(hot.Position.Y + 50) < 2, "it is on the other side", $"{hot.Position} after {ticks}");
+            c.That(ticks is > 50 and < 120, "on foot, 30 units a second", ticks.ToString());
             c.That((hot.Flags & (ushort)MoveFlags.NeedPath) != 0, "and asks for its path from there");
         }),
         ("path fixes: only a large animal's short hop is searched less", c =>
@@ -263,7 +269,7 @@ static class PathFixTests
                 Hook("SearchPrefix", Vector3.Zero, new Vector3(far, 0, 0), new NavAgent { Radius = radius }, deadline, null);
                 return (int)Hook("SearchLimit")!;
             }
-            c.Equal(15000, Limit(30, 60), "a turtle 60 off its place");
+            c.Equal(6000, Limit(30, 60), "a turtle 60 off its place");
             c.Equal(100000, Limit(30, 2000), "its patrol");
             c.Equal(100000, Limit(4, 60), "a human");
             c.Equal(100000, Limit(30, 60, 5), "a search with a deadline of its own");

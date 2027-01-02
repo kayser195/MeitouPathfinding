@@ -42,6 +42,8 @@ public static partial class PathFixes
                 StepOut(__0.Tick, __0.StepTicks(__1) * __0.TickSeconds, __0.Walkability, __2, ref __3, __4, m);
                 return;
             }
+            if ((__3.Flags & (ushort)MoveFlags.HasPath) != 0 && __4.PathExact < __4.Path.Length)
+                PocketPath(__0.Tick, __0.TickSeconds, __0.Walkability, __3, __4, m ?? MemoOf(__4, __2.Position));
             if (__4.InCombat || __2.Task == (byte)CharacterTask.Follow || !OnPath(__3, __4)) return;
             Watch(__0.Tick, __0.TickSeconds, __0.StepTicks(__1), __2, __3, __4);
         }

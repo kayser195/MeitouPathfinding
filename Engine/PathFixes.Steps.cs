@@ -63,7 +63,8 @@ public static partial class PathFixes
         if ((OnIn(__0) & PathFix.Free) != 0)
             try
             {
-                if (PocketStop(__0.Tick, __0.Walkability, __2, __3)) return false;
+                // On its way out of a pocket the path's own steps do not count.
+                if (s_memos.TryGetValue(__3, out var m) && m.Out is not null) return false;
             }
             catch (Exception e)
             {

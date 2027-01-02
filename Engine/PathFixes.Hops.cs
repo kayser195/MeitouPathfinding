@@ -18,7 +18,7 @@ public static partial class PathFixes
     const float HopRadius = 10, HopReach = 600;
 
     /// <inheritdoc cref="HopRadius"/>
-    const int HopLimit = 15000;
+    const int HopLimit = 6000;
 
     /// <summary>The limit of the search that runs on this thread.</summary>
     [ThreadStatic] static int t_limit;

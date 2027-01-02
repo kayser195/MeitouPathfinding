@@ -191,17 +191,22 @@ public static partial class HazardLayer
             for (int n = i; n < j; n++) through.Add(route[n].AsVector3());
             through.Add(to);
 
+            // No way round leaves the places a way that cheap can touch; without this a search that finds none looks at the whole map (1.4 s).
+            float most = Cost(through) * FarGain;
+            if (Across(from, to) >= most) continue;
+
+            bool Shut(Vector3 p) => Across(from, p) + Across(p, to) > most || Bad(p);
             List<Vector3> round;
             t_far = true;
             try
             {
-                round = rough(from, to, Bad);
+                round = rough(from, to, Shut);
             }
             finally
             {
                 t_far = false;
             }
-            if (round.Count < 2 || Cost(round) >= Cost(through) * FarGain) continue;
+            if (round.Count < 2 || Cost(round) >= most) continue;
 
             Vector3 before = route[i - 1].AsVector3(), after = route[j].AsVector3();
             // The points i to j - 1 lay on the stretch; what comes after it starts at b.

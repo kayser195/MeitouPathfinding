@@ -136,14 +136,17 @@ public static partial class PathFixes
         /// <summary>When it is looked at next, and until when it follows its path's line.</summary>
         public long LookAt, FreeUntil;
 
-        /// <summary>Where it was stopped on the rough part of its paths, how often, and when a stop counts next.</summary>
+        /// <summary>Where it was given its first path with a rough part in one area, how many since, when, and the last.</summary>
         public Vector2 PocketAt;
 
         /// <inheritdoc cref="PocketAt"/>
-        public int PocketStops;
+        public int Pockets;
 
         /// <inheritdoc cref="PocketAt"/>
-        public long PocketNext;
+        public long PocketSince;
+
+        /// <inheritdoc cref="PocketAt"/>
+        public Vector3[]? PocketPath;
 
         /// <summary>The walkable ground it crosses a gap to, or null; for which goal, and until when.</summary>
         public Vector3? Out;
@@ -262,8 +265,8 @@ public static partial class PathFixes
             hasher.Add(m.LookAt);
             hasher.Add(m.FreeUntil);
             hasher.Add(m.PocketAt);
-            hasher.Add(m.PocketStops);
-            hasher.Add(m.PocketNext);
+            hasher.Add(m.Pockets);
+            hasher.Add(m.PocketSince);
             hasher.Add(m.Out is null ? 0 : 1);
             hasher.Add(m.Out ?? default);
             hasher.Add(m.OutGoal);
